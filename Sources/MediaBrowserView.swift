@@ -68,19 +68,19 @@ struct MediaBrowserSheet: View {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {
                             ForEach(filteredItems) { item in
-                                MediaThumbnailCell(item: item, isSelected: selectedIDs.contains(item.id))
-                                    .onTapGesture {
-                                        previewTarget = item
-                                    }
-                                    .onLongPressGesture(minimumDuration: 0.25) {
-                                        if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
-                                    }
+                                MediaThumbnailCell(
+                                    item: item,
+                                    isSelected: selectedIDs.contains(item.id),
+                                    onToggleSelect: { toggleSelection(item.id) }
+                                )
+                                .onTapGesture { previewTarget = item }
+                                .onLongPressGesture(minimumDuration: 0.25) { toggleSelection(item.id) }
                             }
                         }.padding(4)
                     }
                 }
             }
-            .navigationTitle("點圖預覽 • 長按多選").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("點圖預覽 • 點圈多選").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜尋原檔案名（如 IMG_8671）")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(action: onReload) { Image(systemName: "arrow.clockwise") } }
@@ -93,6 +93,10 @@ struct MediaBrowserSheet: View {
                 }
             }
         }
+    }
+
+    private func toggleSelection(_ id: String) {
+        if selectedIDs.contains(id) { selectedIDs.remove(id) } else { selectedIDs.insert(id) }
     }
 
     private func deleteAssets(items: [MediaItem]) {
