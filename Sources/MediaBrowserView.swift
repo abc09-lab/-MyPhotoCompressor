@@ -16,8 +16,7 @@ struct MediaBrowserSheet: View {
     let filteredItems: [MediaItem]
     let onReload: () -> Void
 
-    @State private var previewIndex: Int?
-    @State private var showPreview = false
+    @State private var previewTarget: MediaItem?
 
     private let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
 
@@ -68,11 +67,10 @@ struct MediaBrowserSheet: View {
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
+                            ForEach(filteredItems) { item in
                                 MediaThumbnailCell(item: item, isSelected: selectedIDs.contains(item.id))
                                     .onTapGesture {
-                                        previewIndex = index
-                                        showPreview = true
+                                        previewTarget = item
                                     }
                                     .onLongPressGesture(minimumDuration: 0.25) {
                                         if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
@@ -88,11 +86,10 @@ struct MediaBrowserSheet: View {
                 ToolbarItem(placement: .navigationBarLeading) { Button(action: onReload) { Image(systemName: "arrow.clockwise") } }
                 ToolbarItem(placement: .navigationBarTrailing) { Button("完成 (\(selectedIDs.count))") { dismiss() }.bold() }
             }
-            .fullScreenCover(isPresented: $showPreview) {
-                if let idx = previewIndex {
-                    MediaPreviewSheet(items: filteredItems, currentIndex: idx, selectedIDs: $selectedIDs) { singleItem in
-                        deleteAssets(items: [singleItem])
-                    }
+            .fullScreenCover(item: $previewTarget) { target in
+                let startIdx = filteredItems.firstIndex(where: { $0.id == target.id }) ?? 0
+                MediaPreviewSheet(items: filteredItems, currentIndex: startIdx, selectedIDs: $selectedIDs) { singleItem in
+                    deleteAssets(items: [singleItem])
                 }
             }
         }
