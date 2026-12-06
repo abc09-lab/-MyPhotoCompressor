@@ -70,17 +70,20 @@ struct MediaBrowserSheet: View {
                             ForEach(filteredItems) { item in
                                 MediaThumbnailCell(
                                     item: item,
-                                    isSelected: selectedIDs.contains(item.id),
-                                    onToggleSelect: { toggleSelection(item.id) }
+                                    isSelected: selectedIDs.contains(item.id)
                                 )
-                                .onTapGesture { previewTarget = item }
-                                .onLongPressGesture(minimumDuration: 0.25) { toggleSelection(item.id) }
+                                .onTapGesture {
+                                    toggleSelection(item.id)
+                                }
+                                .onLongPressGesture(minimumDuration: 0.25) {
+                                    previewTarget = item
+                                }
                             }
                         }.padding(4)
                     }
                 }
             }
-            .navigationTitle("點圖預覽 • 點圈多選").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("點選多選 • 長按預覽").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜尋原檔案名（如 IMG_8671）")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(action: onReload) { Image(systemName: "arrow.clockwise") } }
