@@ -4,6 +4,7 @@ import Photos
 struct MediaThumbnailCell: View {
     let item: MediaItem
     let isSelected: Bool
+    let onToggleSelect: () -> Void
     @State private var thumbnail: UIImage?
 
     private static let dateFormatter: DateFormatter = {
@@ -48,7 +49,7 @@ struct MediaThumbnailCell: View {
 
             VStack {
                 Spacer()
-                HStack {
+                HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.filename)
                             .font(.system(size: 9, weight: .medium))
@@ -58,12 +59,20 @@ struct MediaThumbnailCell: View {
                             .opacity(0.85)
                     }
                     .foregroundColor(.white)
+
                     Spacer()
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(isSelected ? .green : .white)
-                        .font(.system(size: 18))
+
+                    Button(action: onToggleSelect) {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .foregroundColor(isSelected ? .green : .white)
+                            .font(.system(size: 20))
+                            .padding(6)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .padding(4)
+                .padding(.leading, 4)
+                .padding(.bottom, 2)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
             }
         }
