@@ -4,7 +4,6 @@ import Photos
 struct MediaThumbnailCell: View {
     let item: MediaItem
     let isSelected: Bool
-    let onToggleSelect: () -> Void
     @State private var thumbnail: UIImage?
 
     private static let dateFormatter: DateFormatter = {
@@ -62,20 +61,17 @@ struct MediaThumbnailCell: View {
 
                     Spacer()
 
-                    Button(action: onToggleSelect) {
-                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                            .foregroundColor(isSelected ? .green : .white)
-                            .font(.system(size: 20))
-                            .padding(6)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                        .foregroundColor(isSelected ? .green : .white)
+                        .font(.system(size: 20))
+                        .padding(4)
                 }
                 .padding(.leading, 4)
                 .padding(.bottom, 2)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
             }
         }
+        .contentShape(Rectangle())
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(isSelected ? Color.green : Color.clear, lineWidth: 3))
         .cornerRadius(4)
         .onAppear { loadThumbnail() }
