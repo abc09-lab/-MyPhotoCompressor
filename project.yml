@@ -1,0 +1,18 @@
+name: MyPhotoCompressor
+options:
+  bundleIdPrefix: com.abc09
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  MyPhotoCompressor:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: 相片無損日期壓縮
+        UILaunchScreen: {}
+        NSPhotoLibraryUsageDescription: 需要存取相簿以讀取及壓縮相片並保留原始日期與位置
+        NSPhotoLibraryAddUsageDescription: 需要儲存壓縮後的相片至相簿
