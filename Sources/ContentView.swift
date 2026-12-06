@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var allItems: [MediaItem] = []
     @State private var selectedIDs: Set<String> = []
     @State private var isLoadingLibrary = false
+    @State private var isCalculatingSizes = false
 
     @State private var searchText = ""
     @State private var mediaTypeFilter: MediaTypeFilter = .all
@@ -52,11 +53,13 @@ struct ContentView: View {
             Form {
                 Section(header: Text("1. 篩選及選取相片 / 影片")) {
                     Button {
-                        if allItems.isEmpty { loadPhotoLibrary() }
+                        if allItems.isEmpty && !isLoadingLibrary { loadPhotoLibrary() }
                         showPickerSheet = true
                     } label: {
-                        Label(selectedIDs.isEmpty ? "開啟高級篩選相簿（大細/來源/檔名）" : "已選取 \(selectedIDs.count) 個項目", systemImage: "slider.horizontal.3")
-                            .font(.headline)
+                        HStack {
+                            Label(selectedIDs.isEmpty ? "開啟高級篩選相簿（大細/來源/檔名）" : "已選取 \(selectedIDs.count) 個項目", systemImage: "slider.horizontal.3").font(.headline)
+                            if isCalculatingSizes { Spacer(); ProgressView() }
+                        }
                     }.disabled(isProcessing)
 
                     if !selectedIDs.isEmpty {
@@ -106,33 +109,60 @@ struct ContentView: View {
                     selectedIDs: $selectedIDs, isLoading: $isLoadingLibrary, searchText: $searchText,
                     mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, formatFilter: $formatFilter,
                     sortField: $sortField, sortOrder: $sortOrder, availableFormats: availableFormats,
-                    filteredItems: filteredAndSortedItems, onReload: loadPhotoLibrary
+                    filteredItems: filteredAndSortedItems, onReload: { loadPhotoLibrary(force: true) }
                 )
             }
         }
         .onAppear {
             PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
-                if status == .authorized || status == .limited { loadPhotoLibrary() }
+                if (status == .authorized || status == .limited) && allItems.isEmpty { loadPhotoLibrary() }
             }
         }
     }
 
-    private func loadPhotoLibrary() {
+    private func loadPhotoLibrary(force: Bool = false) {
+        if isLoadingLibrary || (!force && !allItems.isEmpty) { return }
         isLoadingLibrary = true
+        isCalculatingSizes = true
+
         DispatchQueue.global(qos: .userInitiated).async {
-            let opts = PHFetchOptions(); opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            let opts = PHFetchOptions()
+            opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
             let res = PHAsset.fetchAssets(with: opts)
-            var loaded: [MediaItem] = []
+
+            // 第一階段：0.2秒極速讀取基本索引並立即顯示畫面
+            var fastList: [MediaItem] = []
+            fastList.reserveCapacity(res.count)
             res.enumerateObjects { asset, _, _ in
-                let r = PHAssetResource.assetResources(for: asset).first
-                let name = r?.originalFilename ?? "Unknown"
+                let name = (asset.value(forKey: "filename") as? String) ?? "Unknown"
                 let ext = (name as NSString).pathExtension.uppercased()
-                let sz = (r?.value(forKey: "fileSize") as? Int64) ?? 0
                 let cat: MediaItem.SourceCategory = asset.mediaSubtypes.contains(.photoScreenshot) ? .screenshot :
                     ((name.hasPrefix("IMG_") || name.hasPrefix("VID_")) && !["PNG", "WEBP", "GIF"].contains(ext) ? .camera : .webOrSaved)
-                loaded.append(MediaItem(id: asset.localIdentifier, asset: asset, filename: name, fileSize: sz, creationDate: asset.creationDate ?? .distantPast, isVideo: asset.mediaType == .video, formatExtension: ext, sourceCategory: cat))
+                fastList.append(MediaItem(id: asset.localIdentifier, asset: asset, filename: name, fileSize: 0, creationDate: asset.creationDate ?? .distantPast, isVideo: asset.mediaType == .video, formatExtension: ext, sourceCategory: cat))
             }
-            DispatchQueue.main.async { self.allItems = loaded; self.isLoadingLibrary = false }
+
+            DispatchQueue.main.async {
+                self.allItems = fastList
+                self.isLoadingLibrary = false
+            }
+
+            // 第二階段：背景靜默計算精確檔案大小並漸進更新
+            var updatedList = fastList
+            for i in 0..<updatedList.count {
+                autoreleasepool {
+                    if let r = PHAssetResource.assetResources(for: updatedList[i].asset).first,
+                       let sz = r.value(forKey: "fileSize") as? Int64 {
+                        let old = updatedList[i]
+                        updatedList[i] = MediaItem(id: old.id, asset: old.asset, filename: old.filename, fileSize: sz, creationDate: old.creationDate, isVideo: old.isVideo, formatExtension: old.formatExtension, sourceCategory: old.sourceCategory)
+                    }
+                }
+                if (i + 1) % 400 == 0 || i == updatedList.count - 1 {
+                    let snapshot = updatedList
+                    DispatchQueue.main.async { self.allItems = snapshot }
+                }
+            }
+
+            DispatchQueue.main.async { self.isCalculatingSizes = false }
         }
     }
 
@@ -155,7 +185,7 @@ struct ContentView: View {
                 try? await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(toDelete as NSFastEnumeration) }
             }
             await MainActor.run {
-                progressText = "完成！成功壓縮 \(processedCount) 個項目。"; selectedIDs.removeAll(); isProcessing = false; loadPhotoLibrary()
+                progressText = "完成！成功壓縮 \(processedCount) 個項目。"; selectedIDs.removeAll(); isProcessing = false; loadPhotoLibrary(force: true)
             }
         }
     }
