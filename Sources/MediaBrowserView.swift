@@ -10,6 +10,7 @@ struct MediaBrowserSheet: View {
     @Binding var sourceFilter: MediaItem.SourceCategory
     @Binding var selectedAlbum: AlbumOption?
     @Binding var formatFilter: String
+    @Binding var minSizeFilter: MinSizeFilter
     @Binding var sortField: SortField
     @Binding var sortOrder: SortOrder
 
@@ -34,19 +35,24 @@ struct MediaBrowserSheet: View {
                         Picker("類型", selection: $mediaTypeFilter) {
                             ForEach(MediaTypeFilter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }.pickerStyle(.segmented)
-                        Toggle(isOn: $isDragSelectMode) {
-                            Label("滑動多選", systemImage: "hand.draw").font(.caption).bold()
-                        }.toggleStyle(.button).tint(.orange)
+                        Toggle(isOn: $isDragSelectMode) { Label("滑動多選", systemImage: "hand.draw").font(.caption).bold() }
+                            .toggleStyle(.button).tint(.orange)
                     }
 
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Menu {
+                                ForEach(MinSizeFilter.allCases, id: \.self) { sz in Button(sz.rawValue) { minSizeFilter = sz } }
+                            } label: {
+                                Label(minSizeFilter.rawValue, systemImage: "internaldrive").font(.caption).padding(6)
+                                    .background(minSizeFilter != .all ? Color.orange.opacity(0.2) : Color(.systemGray5)).cornerRadius(8)
+                            }
+                            Menu {
                                 Button("全部相簿") { selectedAlbum = nil }
                                 ForEach(albums) { alb in Button("\(alb.title) (\(alb.count))") { selectedAlbum = alb } }
                             } label: {
-                                Label(selectedAlbum?.title ?? "全部相簿", systemImage: "rectangle.stack")
-                                    .font(.caption).padding(6).background(selectedAlbum != nil ? Color.purple.opacity(0.2) : Color(.systemGray5)).cornerRadius(8)
+                                Label(selectedAlbum?.title ?? "全部相簿", systemImage: "rectangle.stack").font(.caption).padding(6)
+                                    .background(selectedAlbum != nil ? Color.purple.opacity(0.2) : Color(.systemGray5)).cornerRadius(8)
                             }
                             Menu {
                                 ForEach(MediaItem.SourceCategory.allCases) { cat in Button(cat.rawValue) { sourceFilter = cat } }
@@ -88,14 +94,9 @@ struct MediaBrowserSheet: View {
                         ScrollView {
                             LazyVGrid(columns: columns, spacing: 4) {
                                 ForEach(filteredItems) { item in
-                                    MediaThumbnailCell(item: item, isSelected: selectedIDs.contains(item.id))
-                                        .id(item.id)
-                                        .background(GeometryReader { geo in
-                                            Color.clear.preference(key: CellFrameKey.self, value: [item.id: geo.frame(in: .named("GridSpace"))])
-                                        })
-                                        .onTapGesture {
-                                            if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
-                                        }
+                                    MediaThumbnailCell(item: item, isSelected: selectedIDs.contains(item.id)).id(item.id)
+                                        .background(GeometryReader { g in Color.clear.preference(key: CellFrameKey.self, value: [item.id: g.frame(in: .named("GridSpace"))]) })
+                                        .onTapGesture { if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) } }
                                         .onLongPressGesture(minimumDuration: 0.25) { previewTarget = item }
                                 }
                             }.padding(4)
@@ -107,9 +108,7 @@ struct MediaBrowserSheet: View {
                         .highPriorityGesture(
                             DragGesture(minimumDistance: 2)
                                 .onChanged { val in
-                                    if dragCtrl.dragStartID == nil {
-                                        dragCtrl.startTimer { dir in handleAutoScroll(dir: dir, proxy: proxy) }
-                                    }
+                                    if dragCtrl.dragStartID == nil { dragCtrl.startTimer { dir in handleAutoScroll(dir: dir, proxy: proxy) } }
                                     dragCtrl.handleDrag(val: val, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs, gridHeight: gridHeight, proxy: proxy)
                                 }
                                 .onEnded { _ in dragCtrl.stopTimer() },
@@ -132,14 +131,11 @@ struct MediaBrowserSheet: View {
     }
 
     private func handleAutoScroll(dir: Int, proxy: ScrollViewProxy) {
-        guard let loc = dragCtrl.lastDragLocation,
-              let curID = itemFrames.first(where: { $0.value.contains(loc) })?.key,
+        guard let loc = dragCtrl.lastDragLocation, let curID = itemFrames.first(where: { $0.value.contains(loc) })?.key,
               let curIdx = filteredItems.firstIndex(where: { $0.id == curID }) else { return }
         let targetIdx = max(0, min(filteredItems.count - 1, curIdx + (dir * 6)))
         withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(filteredItems[targetIdx].id, anchor: dir > 0 ? .bottom : .top) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            dragCtrl.updateSelection(at: loc, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs)
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { dragCtrl.updateSelection(at: loc, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs) }
     }
 
     private func deleteAssets(items: [MediaItem]) {
