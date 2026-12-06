@@ -12,8 +12,14 @@ enum CompressionEngine {
         return success ? max(0, Int64(originalSize) - Int64(compressedData.count)) : nil
     }
 
-    static func processVideo(asset: PHAsset, originalSize: Int64, resolution: VideoResolutionOption, codec: VideoCodecOption) async -> Int64? {
-        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec) else { return nil }
+    static func previewPhotoCompress(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> (Data, Data)? {
+        guard let (origData, _) = await fetchFullImageData(for: asset),
+              let compData = compressImageData(origData, originalExt: originalExt, format: format, quality: quality, scale: scale) else { return nil }
+        return (origData, compData)
+    }
+
+    static func processVideo(asset: PHAsset, originalSize: Int64, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> Int64? {
+        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec, targetMbps: targetMbps) else { return nil }
         let success = await saveMedia(data: nil, fileURL: compressedURL, isVideo: true, creationDate: asset.creationDate, location: asset.location)
         try? FileManager.default.removeItem(at: compressedURL)
         return success ? max(0, originalSize - newSize) : nil
@@ -41,17 +47,7 @@ enum CompressionEngine {
         }
         guard let finalImg = cgImage else { return nil }
 
-        let targetUTType: UTType
-        switch format {
-        case .jpeg: targetUTType = .jpeg
-        case .heif: targetUTType = .heic
-        case .original:
-            let ext = originalExt.uppercased()
-            if ext == "HEIC" || ext == "HEIF" { targetUTType = .heic }
-            else if ext == "PNG" { targetUTType = .png }
-            else { targetUTType = .jpeg }
-        }
-
+        let targetUTType: UTType = format == .jpeg ? .jpeg : (format == .heif ? .heic : (["HEIC", "HEIF"].contains(originalExt.uppercased()) ? .heic : (originalExt.uppercased() == "PNG" ? .png : .jpeg)))
         let outData = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(outData, targetUTType.identifier as CFString, 1, nil) else { return nil }
         var props = meta; props[kCGImageDestinationLossyCompressionQuality] = quality
@@ -59,7 +55,7 @@ enum CompressionEngine {
         return CGImageDestinationFinalize(dest) ? (outData as Data) : nil
     }
 
-    private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption) async -> (URL, Int64)? {
+    private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> (URL, Int64)? {
         let avAsset: AVAsset? = await withCheckedContinuation { cont in
             let opts = PHVideoRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
             PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
@@ -67,18 +63,22 @@ enum CompressionEngine {
         guard let src = avAsset, let track = try? await src.loadTracks(withMediaType: .video).first else { return nil }
         let natSize = (try? await track.load(.naturalSize)) ?? CGSize(width: 1920, height: 1080)
         let transform = (try? await track.load(.preferredTransform)) ?? .identity
-        let transformedSize = natSize.applying(transform)
-        let origW = abs(transformedSize.width), origH = abs(transformedSize.height)
-        let origLong = max(origW, origH)
-        let scaleFactor = origLong > resolution.maxLongSide ? (resolution.maxLongSide / origLong) : 1.0
-        let targetW = max(2, Int((origW * scaleFactor) / 2) * 2)
-        let targetH = max(2, Int((origH * scaleFactor) / 2) * 2)
+        let tSize = natSize.applying(transform)
+        let origW = abs(tSize.width), origH = abs(tSize.height)
+        let scaleFactor = max(origW, origH) > resolution.maxLongSide ? (resolution.maxLongSide / max(origW, origH)) : 1.0
+        let targetW = max(2, Int((origW * scaleFactor) / 2) * 2), targetH = max(2, Int((origH * scaleFactor) / 2) * 2)
 
         let preset = codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
         guard let session = AVAssetExportSession(asset: src, presetName: preset) else { return nil }
         let videoComp = AVMutableVideoComposition(propertiesOf: src)
         videoComp.renderSize = CGSize(width: targetW, height: targetH)
         session.videoComposition = videoComp
+
+        // 根據自訂目標碼率 (Mbps) 限制輸出檔案大小上限
+        if targetMbps > 0, let duration = try? await src.load(.duration) {
+            let secs = CMTimeGetSeconds(duration)
+            if secs > 0 { session.fileLengthLimit = Int64((targetMbps * 1_000_000 / 8.0) * secs) }
+        }
 
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         session.outputURL = url; session.outputFileType = .mp4; session.shouldOptimizeForNetworkUse = true
