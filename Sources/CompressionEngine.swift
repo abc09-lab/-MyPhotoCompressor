@@ -5,17 +5,16 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum CompressionEngine {
-    static func processPhoto(asset: PHAsset, quality: Double, scale: Double) async -> Int64? {
+    static func processPhoto(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> Int64? {
         guard let (imageData, originalSize) = await fetchFullImageData(for: asset),
-              let compressedData = compressImageData(imageData, quality: quality, scale: scale) else { return nil }
-
-        let success = await saveCompressedImage(data: compressedData, creationDate: asset.creationDate, location: asset.location)
+              let compressedData = compressImageData(imageData, originalExt: originalExt, format: format, quality: quality, scale: scale) else { return nil }
+        let success = await saveMedia(data: compressedData, fileURL: nil, isVideo: false, creationDate: asset.creationDate, location: asset.location)
         return success ? max(0, Int64(originalSize) - Int64(compressedData.count)) : nil
     }
 
-    static func processVideo(asset: PHAsset, originalSize: Int64, preset: VideoPresetOption) async -> Int64? {
-        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, preset: preset) else { return nil }
-        let success = await saveCompressedVideo(fileURL: compressedURL, creationDate: asset.creationDate, location: asset.location)
+    static func processVideo(asset: PHAsset, originalSize: Int64, resolution: VideoResolutionOption, codec: VideoCodecOption) async -> Int64? {
+        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec) else { return nil }
+        let success = await saveMedia(data: nil, fileURL: compressedURL, isVideo: true, creationDate: asset.creationDate, location: asset.location)
         try? FileManager.default.removeItem(at: compressedURL)
         return success ? max(0, originalSize - newSize) : nil
     }
@@ -29,7 +28,7 @@ enum CompressionEngine {
         }
     }
 
-    private static func compressImageData(_ data: Data, quality: Double, scale: Double) -> Data? {
+    private static func compressImageData(_ data: Data, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) -> Data? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let meta = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
 
@@ -42,29 +41,45 @@ enum CompressionEngine {
         }
         guard let finalImg = cgImage else { return nil }
 
+        let targetUTType: UTType
+        switch format {
+        case .jpeg: targetUTType = .jpeg
+        case .heif: targetUTType = .heic
+        case .original:
+            let ext = originalExt.uppercased()
+            if ext == "HEIC" || ext == "HEIF" { targetUTType = .heic }
+            else if ext == "PNG" { targetUTType = .png }
+            else { targetUTType = .jpeg }
+        }
+
         let outData = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(outData, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        guard let dest = CGImageDestinationCreateWithData(outData, targetUTType.identifier as CFString, 1, nil) else { return nil }
         var props = meta; props[kCGImageDestinationLossyCompressionQuality] = quality
         CGImageDestinationAddImage(dest, finalImg, props as CFDictionary)
         return CGImageDestinationFinalize(dest) ? (outData as Data) : nil
     }
 
-    private static func saveCompressedImage(data: Data, creationDate: Date?, location: CLLocation?) async -> Bool {
-        (try? await PHPhotoLibrary.shared().performChanges {
-            let req = PHAssetCreationRequest.forAsset(); req.addResource(with: .photo, data: data, options: nil)
-            if let d = creationDate { req.creationDate = d }
-            if let l = location { req.location = l }
-        }) != nil
-    }
-
-    private static func compressVideoFile(asset: PHAsset, preset: VideoPresetOption) async -> (URL, Int64)? {
+    private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption) async -> (URL, Int64)? {
         let avAsset: AVAsset? = await withCheckedContinuation { cont in
             let opts = PHVideoRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
             PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
         }
-        guard let src = avAsset else { return nil }
-        let name = preset == .p1080 ? AVAssetExportPreset1920x1080 : (preset == .p720 ? AVAssetExportPreset1280x720 : AVAssetExportPresetMediumQuality)
-        guard let session = AVAssetExportSession(asset: src, presetName: name) else { return nil }
+        guard let src = avAsset, let track = try? await src.loadTracks(withMediaType: .video).first else { return nil }
+        let natSize = (try? await track.load(.naturalSize)) ?? CGSize(width: 1920, height: 1080)
+        let transform = (try? await track.load(.preferredTransform)) ?? .identity
+        let transformedSize = natSize.applying(transform)
+        let origW = abs(transformedSize.width), origH = abs(transformedSize.height)
+        let origLong = max(origW, origH)
+        let scaleFactor = origLong > resolution.maxLongSide ? (resolution.maxLongSide / origLong) : 1.0
+        let targetW = max(2, Int((origW * scaleFactor) / 2) * 2)
+        let targetH = max(2, Int((origH * scaleFactor) / 2) * 2)
+
+        let preset = codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
+        guard let session = AVAssetExportSession(asset: src, presetName: preset) else { return nil }
+        let videoComp = AVMutableVideoComposition(propertiesOf: src)
+        videoComp.renderSize = CGSize(width: targetW, height: targetH)
+        session.videoComposition = videoComp
+
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
         session.outputURL = url; session.outputFileType = .mp4; session.shouldOptimizeForNetworkUse = true
         await session.export()
@@ -72,9 +87,11 @@ enum CompressionEngine {
         return nil
     }
 
-    private static func saveCompressedVideo(fileURL: URL, creationDate: Date?, location: CLLocation?) async -> Bool {
+    private static func saveMedia(data: Data?, fileURL: URL?, isVideo: Bool, creationDate: Date?, location: CLLocation?) async -> Bool {
         (try? await PHPhotoLibrary.shared().performChanges {
-            let req = PHAssetCreationRequest.forAsset(); req.addResource(with: .video, fileURL: fileURL, options: nil)
+            let req = PHAssetCreationRequest.forAsset()
+            if isVideo, let url = fileURL { req.addResource(with: .video, fileURL: url, options: nil) }
+            else if let d = data { req.addResource(with: .photo, data: d, options: nil) }
             if let d = creationDate { req.creationDate = d }
             if let l = location { req.location = l }
         }) != nil
