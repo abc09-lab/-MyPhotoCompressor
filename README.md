@@ -1,17 +1,25 @@
-# 📱 全能無損日期相片與影片壓縮器 (MyPhotoCompressor)
+# 📱 Local Photo & Video Batch Compressor | 全能無損日期相片影片壓縮器
 
-專為 iOS 設計嘅純本地離線相片與影片批量壓縮及清理工具，無任何數量、次數限制或廣告。
+A 100% local, ad-free, unlimited iOS photo and video batch compressor & storage manager built with SwiftUI. Ready to compile via GitHub Actions for **SideStore / LiveContainer / TrollStore**.
 
-## ✨ 核心功能亮點
+專為 iOS 設計嘅純本地離線相片與影片批量壓縮及空間管理工具，無廣告、無次數或數量限制。
 
-* **🔒 100% 鎖死原始建立日期與 GPS 位置**：
-  * 透過底層 `PhotoKit` 與 `ImageIO` 讀取原始建立日期（`creationDate`）及 GPS 座標並強制寫入新檔案。
-  * **連無相機 EXIF 資料嘅 Safari / 網圖 / 截圖都能 100% 保持原本舊日期**，壓縮後相簿時間線絕對唔會亂跳變今日。
-* **🔍 高級相簿篩選與大細排序**：
-  * **按檔案大細排序**：由大到小快速找出最佔用手機空間嘅幾 GB 影片或高畫質原圖。
-  * **全方位篩選器**：支援篩選系統智慧相簿（喜好項目、自拍、原況相片、人像、全景、螢幕錄影、螢幕截圖）、自訂相簿、檔案格式（HEIC / JPEG / PNG / MOV / MP4）及檔名搜尋。
-* **👆 原生級滑動多選與全螢幕預覽**：
-  * **滑動多選模式**：手指橫掃或上下掃即可批量選取（反方向掃自動取消），拖至螢幕頂/底邊緣自動捲動連續選取。
-  * **長按全螢幕睇大圖**：支援兩指縮放、左右滑動瀏覽及播片，可直接一鍵刪除唔要嘅檔案。
-* **🗑️ 安全自動清理原檔**：
-  * 確認壓縮檔案成功寫入相簿後，自動將原檔移入「最近刪除」，一鍵釋放手機空間。
+---
+
+## ✨ Key Features | 核心功能
+
+* **🔒 100% Date & GPS Lock | 鎖死原始日期與 GPS 位置**
+  * Preserves original `creationDate`, GPS coordinates, and EXIF metadata. Forces original dates onto **web images & screenshots without EXIF**.
+  * 完整保留拍攝日期、GPS 位置及 EXIF，連無相機資料嘅 Safari 網圖與截圖都能 100% 鎖死原本舊日期。
+* **📦 Export Originals to Files App | 原檔搬移至「檔案」App 備份**
+  * Automatically exports original files (preserving `IMG_XXXX` filenames & dates) into `Files App -> Originals_Backup` before removing them from Photos, making PC/Mac/AirDrop transfer effortless.
+  * 支援將原檔無損匯出至「檔案」App 獨立資料夾（完整保留原檔名與日期）再從相簿移除，方便隨時過落電腦或另一部手機。
+* **🎬 8K–144p Video & Custom Bitrate (Mbps) | 全解像度影片與自訂碼率**
+  * Supports **8K down to 144p**, **HEVC / H.264**, anti-upscale protection, and **custom target bitrate (Mbps)** (e.g., keep 4K resolution at 10 Mbps).
+  * 支援 8K 至 144p、防放大保護，並可自訂目標碼率（Mbps），保留高解像度同時大幅縮減體積。
+* **📸 Live Photo to Static & Split Compare | 原況轉靜態與畫質對比**
+  * Convert Live Photos into static photos to reclaim double storage, and preview before/after quality & file size with a split slider.
+  * 支援將原況相片（Live Photo）轉為靜態相片釋放雙倍空間，並內置壓縮前後分屏畫質與容量對比預覽。
+* **🔍 Size Threshold Filter & Drag-to-Select | 大細門檻過濾與滑動多選**
+  * Filter by minimum file size (`> 2MB`, `> 5MB`, `> 50MB`), iOS Smart Albums, custom albums, formats, and swipe to batch select with edge auto-scrolling.
+  * 支援檔案大細門檻過濾、系統智慧相簿篩選及邊緣自動捲動滑動多選。
