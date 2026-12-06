@@ -1,4 +1,5 @@
 import SwiftUI
+import Photos
 
 struct MediaBrowserSheet: View {
     @Environment(\.dismiss) var dismiss
@@ -14,6 +15,9 @@ struct MediaBrowserSheet: View {
     let availableFormats: [String]
     let filteredItems: [MediaItem]
     let onReload: () -> Void
+
+    @State private var previewIndex: Int?
+    @State private var showPreview = false
 
     private let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
 
@@ -50,21 +54,27 @@ struct MediaBrowserSheet: View {
                     HStack {
                         Text("符合：\(filteredItems.count) 項（已選 \(selectedIDs.count)）").font(.caption).foregroundColor(.secondary)
                         Spacer()
-                        Button("全選篩選結果") { filteredItems.forEach { selectedIDs.insert($0.id) } }.font(.caption).bold()
+                        Button("全選") { filteredItems.forEach { selectedIDs.insert($0.id) } }.font(.caption).bold()
                         if !selectedIDs.isEmpty {
-                            Button("取消") { selectedIDs.removeAll() }.font(.caption).foregroundColor(.red).padding(.leading, 6)
+                            Button("取消") { selectedIDs.removeAll() }.font(.caption).foregroundColor(.secondary).padding(.leading, 4)
+                            Button("直接刪除(\(selectedIDs.count))") { deleteAssets(items: filteredItems.filter { selectedIDs.contains($0.id) }) }
+                                .font(.caption).bold().foregroundColor(.red).padding(.leading, 6)
                         }
                     }
                 }.padding(.horizontal).padding(.vertical, 8).background(Color(.systemGroupedBackground))
 
                 if isLoading {
-                    Spacer(); ProgressView("正在掃描相簿大細與檔名..."); Spacer()
+                    Spacer(); ProgressView("正在掃描相簿..."); Spacer()
                 } else {
                     ScrollView {
                         LazyVGrid(columns: columns, spacing: 4) {
-                            ForEach(filteredItems) { item in
+                            ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
                                 MediaThumbnailCell(item: item, isSelected: selectedIDs.contains(item.id))
                                     .onTapGesture {
+                                        previewIndex = index
+                                        showPreview = true
+                                    }
+                                    .onLongPressGesture(minimumDuration: 0.25) {
                                         if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) } else { selectedIDs.insert(item.id) }
                                     }
                             }
@@ -72,11 +82,32 @@ struct MediaBrowserSheet: View {
                     }
                 }
             }
-            .navigationTitle("選擇相片與影片").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("點圖預覽 • 長按多選").navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "搜尋原檔案名（如 IMG_8671）")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { Button(action: onReload) { Image(systemName: "arrow.clockwise") } }
                 ToolbarItem(placement: .navigationBarTrailing) { Button("完成 (\(selectedIDs.count))") { dismiss() }.bold() }
+            }
+            .fullScreenCover(isPresented: $showPreview) {
+                if let idx = previewIndex {
+                    MediaPreviewSheet(items: filteredItems, currentIndex: idx, selectedIDs: $selectedIDs) { singleItem in
+                        deleteAssets(items: [singleItem])
+                    }
+                }
+            }
+        }
+    }
+
+    private func deleteAssets(items: [MediaItem]) {
+        let assets = items.map { $0.asset }
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest.deleteAssets(assets as NSFastEnumeration)
+        }) { success, _ in
+            if success {
+                DispatchQueue.main.async {
+                    items.forEach { selectedIDs.remove($0.id) }
+                    onReload()
+                }
             }
         }
     }
