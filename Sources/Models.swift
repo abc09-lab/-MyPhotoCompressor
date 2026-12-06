@@ -1,6 +1,13 @@
 import Foundation
 import Photos
 
+struct AlbumOption: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let count: Int
+    let assetIDs: Set<String>
+}
+
 struct MediaItem: Identifiable, Hashable {
     let id: String
     let asset: PHAsset
@@ -13,9 +20,14 @@ struct MediaItem: Identifiable, Hashable {
 
     enum SourceCategory: String, CaseIterable, Identifiable {
         case all = "全部來源"
-        case camera = "相機拍攝"
-        case webOrSaved = "Safari / 網圖 / 儲存"
+        case camera = "由我拍攝 (相機)"
+        case selfie = "自拍"
+        case livePhoto = "原況相片"
+        case portrait = "人像"
+        case panorama = "全景畫面"
         case screenshot = "螢幕截圖"
+        case screenRecording = "螢幕錄影"
+        case webOrSaved = "最近儲存 / 網圖 / 輸入"
         var id: String { rawValue }
     }
 }
