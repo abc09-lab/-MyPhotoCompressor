@@ -3,6 +3,7 @@ import Photos
 
 struct ContentView: View {
     @State private var allItems: [MediaItem] = []
+    @State private var albums: [AlbumOption] = []
     @State private var selectedIDs: Set<String> = []
     @State private var isLoadingLibrary = false
     @State private var isCalculatingSizes = false
@@ -10,6 +11,7 @@ struct ContentView: View {
     @State private var searchText = ""
     @State private var mediaTypeFilter: MediaTypeFilter = .all
     @State private var sourceFilter: MediaItem.SourceCategory = .all
+    @State private var selectedAlbum: AlbumOption? = nil
     @State private var formatFilter: String = "全部格式"
     @State private var sortField: SortField = .fileSize
     @State private var sortOrder: SortOrder = .descending
@@ -31,6 +33,7 @@ struct ContentView: View {
 
     private var filteredAndSortedItems: [MediaItem] {
         allItems.filter { item in
+            if let alb = selectedAlbum, !alb.assetIDs.contains(item.id) { return false }
             if mediaTypeFilter == .photo && item.isVideo { return false }
             if mediaTypeFilter == .video && !item.isVideo { return false }
             if sourceFilter != .all && item.sourceCategory != sourceFilter { return false }
@@ -57,7 +60,7 @@ struct ContentView: View {
                         showPickerSheet = true
                     } label: {
                         HStack {
-                            Label(selectedIDs.isEmpty ? "開啟高級篩選相簿（大細/來源/檔名）" : "已選取 \(selectedIDs.count) 個項目", systemImage: "slider.horizontal.3").font(.headline)
+                            Label(selectedIDs.isEmpty ? "開啟高級篩選相簿（相簿/分類/大細）" : "已選取 \(selectedIDs.count) 個項目", systemImage: "slider.horizontal.3").font(.headline)
                             if isCalculatingSizes { Spacer(); ProgressView() }
                         }
                     }.disabled(isProcessing)
@@ -107,8 +110,9 @@ struct ContentView: View {
             .sheet(isPresented: $showPickerSheet) {
                 MediaBrowserSheet(
                     selectedIDs: $selectedIDs, isLoading: $isLoadingLibrary, searchText: $searchText,
-                    mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, formatFilter: $formatFilter,
-                    sortField: $sortField, sortOrder: $sortOrder, availableFormats: availableFormats,
+                    mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum,
+                    formatFilter: $formatFilter, sortField: $sortField, sortOrder: $sortOrder,
+                    albums: albums, availableFormats: availableFormats,
                     filteredItems: filteredAndSortedItems, onReload: { loadPhotoLibrary(force: true) }
                 )
             }
@@ -122,31 +126,18 @@ struct ContentView: View {
 
     private func loadPhotoLibrary(force: Bool = false) {
         if isLoadingLibrary || (!force && !allItems.isEmpty) { return }
-        isLoadingLibrary = true
-        isCalculatingSizes = true
+        isLoadingLibrary = true; isCalculatingSizes = true
 
         DispatchQueue.global(qos: .userInitiated).async {
-            let opts = PHFetchOptions()
-            opts.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-            let res = PHAsset.fetchAssets(with: opts)
-
-            // 第一階段：0.2秒極速讀取基本索引並立即顯示畫面
-            var fastList: [MediaItem] = []
-            fastList.reserveCapacity(res.count)
-            res.enumerateObjects { asset, _, _ in
-                let name = (asset.value(forKey: "filename") as? String) ?? "Unknown"
-                let ext = (name as NSString).pathExtension.uppercased()
-                let cat: MediaItem.SourceCategory = asset.mediaSubtypes.contains(.photoScreenshot) ? .screenshot :
-                    ((name.hasPrefix("IMG_") || name.hasPrefix("VID_")) && !["PNG", "WEBP", "GIF"].contains(ext) ? .camera : .webOrSaved)
-                fastList.append(MediaItem(id: asset.localIdentifier, asset: asset, filename: name, fileSize: 0, creationDate: asset.creationDate ?? .distantPast, isVideo: asset.mediaType == .video, formatExtension: ext, sourceCategory: cat))
-            }
+            let loadedAlbums = PhotoScanner.fetchAlbums()
+            let fastList = PhotoScanner.buildFastItems(albums: loadedAlbums)
 
             DispatchQueue.main.async {
+                self.albums = loadedAlbums
                 self.allItems = fastList
                 self.isLoadingLibrary = false
             }
 
-            // 第二階段：背景靜默計算精確檔案大小並漸進更新
             var updatedList = fastList
             for i in 0..<updatedList.count {
                 autoreleasepool {
@@ -161,7 +152,6 @@ struct ContentView: View {
                     DispatchQueue.main.async { self.allItems = snapshot }
                 }
             }
-
             DispatchQueue.main.async { self.isCalculatingSizes = false }
         }
     }
