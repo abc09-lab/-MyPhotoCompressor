@@ -2,11 +2,7 @@ import SwiftUI
 import Photos
 
 struct ContentView: View {
-    @State private var allItems: [MediaItem] = []
-    @State private var albums: [AlbumOption] = []
-    @State private var selectedIDs: Set<String> = []
-    @State private var isLoadingLibrary = false
-    @State private var isCalculatingSizes = false
+    @StateObject private var vm = AppViewModel()
 
     @State private var searchText = ""
     @State private var mediaTypeFilter: MediaTypeFilter = .all
@@ -16,23 +12,21 @@ struct ContentView: View {
     @State private var sortField: SortField = .fileSize
     @State private var sortOrder: SortOrder = .descending
     @State private var showPickerSheet = false
+    @State private var showGuideSheet = false
 
+    @State private var photoFormat: PhotoOutputFormat = .original
     @State private var photoQuality: Double = 0.75
     @State private var photoScale: Double = 1.0
-    @State private var videoPreset: VideoPresetOption = .p1080
+    @State private var videoResolution: VideoResolutionOption = .p1080
+    @State private var videoCodec: VideoCodecOption = .hevc
     @State private var deleteOriginal: Bool = true
 
-    @State private var isProcessing = false
-    @State private var progressText = "點擊上方按鈕開啟高級篩選相簿"
-    @State private var savedBytes: Int64 = 0
-    @State private var processedCount = 0
-
     private var availableFormats: [String] {
-        ["全部格式"] + Set(allItems.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted()
+        ["全部格式"] + Set(vm.allItems.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted()
     }
 
     private var filteredAndSortedItems: [MediaItem] {
-        allItems.filter { item in
+        vm.allItems.filter { item in
             if let alb = selectedAlbum, !alb.assetIDs.contains(item.id) { return false }
             if mediaTypeFilter == .photo && item.isVideo { return false }
             if mediaTypeFilter == .video && !item.isVideo { return false }
@@ -47,35 +41,34 @@ struct ContentView: View {
         }
     }
 
-    private var selectedTotalSize: Int64 {
-        allItems.filter { selectedIDs.contains($0.id) }.reduce(0) { $0 + $1.fileSize }
-    }
-
     var body: some View {
         NavigationView {
             Form {
                 Section(header: Text("1. 篩選及選取相片 / 影片")) {
                     Button {
-                        if allItems.isEmpty && !isLoadingLibrary { loadPhotoLibrary() }
+                        if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
                         showPickerSheet = true
                     } label: {
                         HStack {
-                            Label(selectedIDs.isEmpty ? "開啟高級篩選相簿（相簿/分類/大細）" : "已選取 \(selectedIDs.count) 個項目", systemImage: "slider.horizontal.3").font(.headline)
-                            if isCalculatingSizes { Spacer(); ProgressView() }
+                            Label(vm.selectedIDs.isEmpty ? "開啟高級篩選相簿（相簿/分類/大細）" : "已選取 \(vm.selectedIDs.count) 個項目", systemImage: "slider.horizontal.3").font(.headline)
+                            if vm.isCalculatingSizes { Spacer(); ProgressView() }
                         }
-                    }.disabled(isProcessing)
+                    }.disabled(vm.isProcessing)
 
-                    if !selectedIDs.isEmpty {
+                    if !vm.selectedIDs.isEmpty {
                         HStack {
-                            Text("已選總容量：")
+                            Text("已選容量：\(ByteCountFormatter.string(fromByteCount: vm.selectedTotalSize, countStyle: .file))").bold().foregroundColor(.orange)
                             Spacer()
-                            Text(ByteCountFormatter.string(fromByteCount: selectedTotalSize, countStyle: .file)).bold().foregroundColor(.orange)
+                            Text(vm.selectedFormatBadge).font(.caption).padding(4).background(Color.blue.opacity(0.15)).foregroundColor(.blue).cornerRadius(6)
                         }
-                        Button("清空已選項目", role: .destructive) { selectedIDs.removeAll() }
+                        Button("清空已選項目", role: .destructive) { vm.selectedIDs.removeAll() }
                     }
                 }
 
-                Section(header: Text("2. 相片與影片壓縮設定（鎖死原日期與 GPS）")) {
+                Section(header: Text("2. 相片壓縮設定（鎖死原日期與 GPS）")) {
+                    Picker("輸出格式 (\(vm.selectedFormatBadge))", selection: $photoFormat) {
+                        ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
                     VStack(alignment: .leading) {
                         Text("相片品質：\(Int(photoQuality * 100))%（推薦 75%）")
                         Slider(value: $photoQuality, in: 0.3...0.95, step: 0.05)
@@ -84,98 +77,58 @@ struct ContentView: View {
                         Text("相片尺寸：\(Int(photoScale * 100))%（推薦 100%）")
                         Slider(value: $photoScale, in: 0.5...1.0, step: 0.1)
                     }
-                    Picker("影片輸出畫質", selection: $videoPreset) {
-                        ForEach(VideoPresetOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+
+                Section(header: Text("3. 影片壓縮設定（自動防放大保護）")) {
+                    Picker("最高解像度", selection: $videoResolution) {
+                        ForEach(VideoResolutionOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    Picker("影片編碼", selection: $videoCodec) {
+                        ForEach(VideoCodecOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                 }
 
-                Section(header: Text("3. 清理與執行")) {
+                Section(header: Text("4. 清理與執行")) {
                     Toggle("壓縮成功後自動刪除原檔", isOn: $deleteOriginal).tint(.red)
-                    Button(action: startBatchCompression) {
+                    Button {
+                        vm.startBatchCompression(photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale, videoRes: videoResolution, videoCodec: videoCodec, deleteOriginal: deleteOriginal)
+                    } label: {
                         HStack {
                             Spacer()
-                            if isProcessing { ProgressView().padding(.trailing, 8) }
-                            Text(isProcessing ? "正在批量壓縮中..." : "開始批量壓縮 (\(selectedIDs.count))").font(.headline)
+                            if vm.isProcessing { ProgressView().padding(.trailing, 8) }
+                            Text(vm.isProcessing ? "正在批量壓縮中..." : "開始批量壓縮 (\(vm.selectedIDs.count))").font(.headline)
                             Spacer()
                         }
-                    }.disabled(selectedIDs.isEmpty || isProcessing)
+                    }.disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
 
-                    Text(progressText).font(.footnote).foregroundColor(.secondary)
-                    if savedBytes > 0 {
-                        Text("本次節省空間：\(ByteCountFormatter.string(fromByteCount: savedBytes, countStyle: .file))").bold().foregroundColor(.green)
+                    Text(vm.progressText).font(.footnote).foregroundColor(.secondary)
+                    if vm.savedBytes > 0 {
+                        Text("本次節省空間：\(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file))").bold().foregroundColor(.green)
                     }
                 }
             }
             .navigationTitle("全能無損日期壓縮")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button { showGuideSheet = true } label: { Label("教學/更新", systemImage: "questionmark.circle") }
+                }
+            }
             .sheet(isPresented: $showPickerSheet) {
                 MediaBrowserSheet(
-                    selectedIDs: $selectedIDs, isLoading: $isLoadingLibrary, searchText: $searchText,
+                    selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText,
                     mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum,
                     formatFilter: $formatFilter, sortField: $sortField, sortOrder: $sortOrder,
-                    albums: albums, availableFormats: availableFormats,
-                    filteredItems: filteredAndSortedItems, onReload: { loadPhotoLibrary(force: true) }
+                    albums: vm.albums, availableFormats: availableFormats,
+                    filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) }
                 )
             }
+            .sheet(isPresented: $showGuideSheet) { GuideAndUpdateSheet() }
         }
         .onAppear {
             PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
-                if (status == .authorized || status == .limited) && allItems.isEmpty { loadPhotoLibrary() }
-            }
-        }
-    }
-
-    private func loadPhotoLibrary(force: Bool = false) {
-        if isLoadingLibrary || (!force && !allItems.isEmpty) { return }
-        isLoadingLibrary = true; isCalculatingSizes = true
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            let loadedAlbums = PhotoScanner.fetchAlbums()
-            let fastList = PhotoScanner.buildFastItems(albums: loadedAlbums)
-
-            DispatchQueue.main.async {
-                self.albums = loadedAlbums
-                self.allItems = fastList
-                self.isLoadingLibrary = false
-            }
-
-            var updatedList = fastList
-            for i in 0..<updatedList.count {
-                autoreleasepool {
-                    if let r = PHAssetResource.assetResources(for: updatedList[i].asset).first,
-                       let sz = r.value(forKey: "fileSize") as? Int64 {
-                        let old = updatedList[i]
-                        updatedList[i] = MediaItem(id: old.id, asset: old.asset, filename: old.filename, fileSize: sz, creationDate: old.creationDate, isVideo: old.isVideo, formatExtension: old.formatExtension, sourceCategory: old.sourceCategory)
-                    }
+                if (status == .authorized || status == .limited) && vm.allItems.isEmpty {
+                    Task { @MainActor in vm.loadPhotoLibrary() }
                 }
-                if (i + 1) % 400 == 0 || i == updatedList.count - 1 {
-                    let snapshot = updatedList
-                    DispatchQueue.main.async { self.allItems = snapshot }
-                }
-            }
-            DispatchQueue.main.async { self.isCalculatingSizes = false }
-        }
-    }
-
-    private func startBatchCompression() {
-        isProcessing = true; processedCount = 0; savedBytes = 0
-        let targets = allItems.filter { selectedIDs.contains($0.id) }
-        Task {
-            var toDelete: [PHAsset] = []
-            for (i, item) in targets.enumerated() {
-                await MainActor.run { progressText = "處理中 (\(i + 1)/\(targets.count))：\(item.filename)" }
-                let saved = item.isVideo
-                    ? await CompressionEngine.processVideo(asset: item.asset, originalSize: item.fileSize, preset: videoPreset)
-                    : await CompressionEngine.processPhoto(asset: item.asset, quality: photoQuality, scale: photoScale)
-                if let s = saved {
-                    await MainActor.run { savedBytes += s; processedCount += 1 }
-                    if deleteOriginal { toDelete.append(item.asset) }
-                }
-            }
-            if deleteOriginal && !toDelete.isEmpty {
-                try? await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(toDelete as NSFastEnumeration) }
-            }
-            await MainActor.run {
-                progressText = "完成！成功壓縮 \(processedCount) 個項目。"; selectedIDs.removeAll(); isProcessing = false; loadPhotoLibrary(force: true)
             }
         }
     }
