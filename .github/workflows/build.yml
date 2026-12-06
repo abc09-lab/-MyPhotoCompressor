@@ -1,9 +1,12 @@
-name: Build Unsigned IPA
+name: Build and Release IPA
 
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -56,8 +59,16 @@ jobs:
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
           zip -r MyPhotoCompressor.ipa Payload
 
-      - name: Upload IPA Artifact
-        uses: actions/upload-artifact@v4
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: MyPhotoCompressor-IPA
-          path: MyPhotoCompressor.ipa
+          tag_name: v1.0.${{ github.run_number }}
+          name: Release v1.0.${{ github.run_number }}
+          body: |
+            ### 📱 全能無損日期相片與影片壓縮器 (MyPhotoCompressor)
+            * 🔒 100% 鎖死原始建立日期（含無 EXIF 網圖）與 GPS 位置
+            * 📦 支援原檔無損匯出至「檔案」App 備份或自動刪除
+            * 🎬 8K–144p 影片、自訂 Mbps 碼率、原況轉靜態及分屏畫質對比
+            
+            **安裝方式**：直接點擊下方 `MyPhotoCompressor.ipa` 下載，匯入 SideStore / LiveContainer / TrollStore 即可使用。
+          files: MyPhotoCompressor.ipa
