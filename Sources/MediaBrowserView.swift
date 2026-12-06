@@ -37,8 +37,7 @@ struct MediaBrowserSheet: View {
                         }.pickerStyle(.segmented)
 
                         Toggle(isOn: $isDragSelectMode) {
-                            Label("滑動多選", systemImage: "hand.draw")
-                                .font(.caption).bold()
+                            Label("滑動多選", systemImage: "hand.draw").font(.caption).bold()
                         }
                         .toggleStyle(.button)
                         .tint(.orange)
@@ -110,7 +109,7 @@ struct MediaBrowserSheet: View {
                     }
                     .coordinateSpace(name: "GridSpace")
                     .onPreferenceChange(CellFrameKey.self) { itemFrames = $0 }
-                    .simultaneousGesture(isDragSelectMode ? dragSelectGesture : nil)
+                    .simultaneousGesture(dragSelectGesture, including: isDragSelectMode ? .all : .subviews)
                 }
             }
             .navigationTitle(isDragSelectMode ? "手指橫/上下掃多選" : "點選多選 • 長按預覽").navigationBarTitleDisplayMode(.inline)
@@ -160,6 +159,6 @@ struct MediaBrowserSheet: View {
 }
 
 struct CellFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
+    static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
 }
