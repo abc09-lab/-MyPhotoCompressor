@@ -104,7 +104,17 @@ struct MediaBrowserSheet: View {
                         .background(GeometryReader { g in Color.clear.onAppear { gridHeight = g.size.height }.onChange(of: g.size.height) { gridHeight = $0 } })
                         .coordinateSpace(name: "GridSpace")
                         .onPreferenceChange(CellFrameKey.self) { itemFrames = $0 }
-                        .highPriorityGesture(isDragSelectMode ? makeDragGesture(proxy: proxy) : nil)
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 2)
+                                .onChanged { val in
+                                    if dragCtrl.dragStartID == nil {
+                                        dragCtrl.startTimer { dir in handleAutoScroll(dir: dir, proxy: proxy) }
+                                    }
+                                    dragCtrl.handleDrag(val: val, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs, gridHeight: gridHeight, proxy: proxy)
+                                }
+                                .onEnded { _ in dragCtrl.stopTimer() },
+                            including: isDragSelectMode ? .all : .subviews
+                        )
                     }
                 }
             }
@@ -121,48 +131,15 @@ struct MediaBrowserSheet: View {
         }
     }
 
-    private func makeDragGesture(proxy: ScrollViewProxy) -> some Gesture {
-        DragGesture(minimumDistance: 2)
-            .onChanged { val in
-                if dragCtrl.dragStartID == nil {
-                    if let hit = itemFrames.first(where: { $0.value.contains(val.startLocation) })?.key {
-                        dragCtrl.dragStartID = hit
-                        dragCtrl.dragIsSelecting = !selectedIDs.contains(hit)
-                        dragCtrl.dragInitialSelected = selectedIDs
-                        dragCtrl.startTimer { dir in
-                            handleAutoScroll(dir: dir, proxy: proxy)
-                        }
-                    }
-                }
-                dragCtrl.lastDragLocation = val.location
-                if val.location.y < 70 { dragCtrl.autoScrollDirection = -1 }
-                else if val.location.y > gridHeight - 70 { dragCtrl.autoScrollDirection = 1 }
-                else { dragCtrl.autoScrollDirection = 0 }
-                updateSelection(at: val.location)
-            }
-            .onEnded { _ in dragCtrl.stopTimer() }
-    }
-
     private func handleAutoScroll(dir: Int, proxy: ScrollViewProxy) {
         guard let loc = dragCtrl.lastDragLocation,
               let curID = itemFrames.first(where: { $0.value.contains(loc) })?.key,
               let curIdx = filteredItems.firstIndex(where: { $0.id == curID }) else { return }
         let targetIdx = max(0, min(filteredItems.count - 1, curIdx + (dir * 6)))
         withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(filteredItems[targetIdx].id, anchor: dir > 0 ? .bottom : .top) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { updateSelection(at: loc) }
-    }
-
-    private func updateSelection(at point: CGPoint) {
-        guard let startID = dragCtrl.dragStartID,
-              let startIdx = filteredItems.firstIndex(where: { $0.id == startID }),
-              let curID = itemFrames.first(where: { $0.value.contains(point) })?.key,
-              let curIdx = filteredItems.firstIndex(where: { $0.id == curID }) else { return }
-        var nextSet = dragCtrl.dragInitialSelected
-        for idx in min(startIdx, curIdx)...max(startIdx, curIdx) {
-            let id = filteredItems[idx].id
-            if dragCtrl.dragIsSelecting { nextSet.insert(id) } else { nextSet.remove(id) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            dragCtrl.updateSelection(at: loc, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs)
         }
-        selectedIDs = nextSet
     }
 
     private func deleteAssets(items: [MediaItem]) {
@@ -174,3 +151,5 @@ struct MediaBrowserSheet: View {
 
 struct CellFrameKey: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
