@@ -3,6 +3,10 @@ options:
   bundleIdPrefix: com.abc09
   deploymentTarget:
     iOS: "16.0"
+packages:
+  SWCompression:
+    url: https://github.com/tsolomko/SWCompression.git
+    from: "4.8.6"
 targets:
   MyPhotoCompressor:
     type: application
@@ -10,6 +14,8 @@ targets:
     sources:
       - Sources
       - Assets.xcassets
+    dependencies:
+      - package: SWCompression
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
