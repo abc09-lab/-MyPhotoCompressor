@@ -6,7 +6,10 @@ options:
 packages:
   SWCompression:
     url: https://github.com/tsolomko/SWCompression.git
-    from: "4.8.6"
+    from: "4.9.0"
+  ZIPFoundation:
+    url: https://github.com/weichsel/ZIPFoundation.git
+    from: "0.9.19"
 targets:
   MyPhotoCompressor:
     type: application
@@ -16,6 +19,7 @@ targets:
       - Assets.xcassets
     dependencies:
       - package: SWCompression
+      - package: ZIPFoundation
     settings:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
