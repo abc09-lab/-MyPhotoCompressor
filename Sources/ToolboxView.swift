@@ -1,4 +1,5 @@
 import SwiftUI
+import Photos
 
 struct ToolboxTabView: View {
     @ObservedObject var vm: AppViewModel
@@ -19,7 +20,6 @@ struct ToolboxTabView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 18) {
-                    // 1. 頂部媒體選擇膠囊卡
                     Button(action: onOpenBrowser) {
                         HStack(spacing: 12) {
                             Image(systemName: vm.selectedIDs.isEmpty ? "photo.badge.plus" : "checkmark.circle.fill")
@@ -34,7 +34,6 @@ struct ToolboxTabView: View {
                         .padding().background(Color(.secondarySystemGroupedBackground)).cornerRadius(16)
                     }.buttonStyle(.plain)
 
-                    // 2. 2x2 影音智能網格 (日後加新工具直接喺度加卡)
                     LazyVGrid(columns: cols, spacing: 12) {
                         ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: photos.isEmpty) { activeSheet = .collage }
                         ToolCard(title: isEN ? "Video Studio" : "極速剪片", icon: "scissors", colors: [.purple, .pink], disabled: videos.isEmpty) { activeSheet = .videoClip }
@@ -42,7 +41,6 @@ struct ToolboxTabView: View {
                         ToolCard(title: isEN ? "Offline OCR" : "離線掃字", icon: "text.viewfinder", colors: [.mint, .teal], disabled: photos.isEmpty) { activeSheet = .ocr }
                     }
 
-                    // 3. 隨身極客工具 (免選媒體即用)
                     VStack(spacing: 10) {
                         ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill", color: .indigo) { activeSheet = .cangjie }
                         ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right", color: .green) { activeSheet = .notes }
@@ -66,8 +64,6 @@ struct ToolboxTabView: View {
         }
     }
 }
-import Photos
-
 struct ToolCard: View {
     let title: String, icon: String, colors: [Color], disabled: Bool, action: () -> Void
     var body: some View {
@@ -102,7 +98,7 @@ struct ToolRow: View {
 
 struct AudioExtractSheet: View {
     let video: MediaItem?, isEN: Bool
-    @Environment(.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var name = "Extracted_Audio"
     @State private var status = ""
     @State private var url: URL?
@@ -128,7 +124,7 @@ struct AudioExtractSheet: View {
 
 struct OCRScannerSheet: View {
     let photo: MediaItem?, isEN: Bool
-    @Environment(.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     var body: some View {
         NavigationStack {
@@ -152,7 +148,7 @@ struct OCRScannerSheet: View {
 
 struct QRGeneratorSheet: View {
     let isEN: Bool
-    @Environment(.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var input = "https://github.com"
     var body: some View {
         NavigationStack {

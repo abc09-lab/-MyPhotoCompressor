@@ -173,6 +173,23 @@ struct ContentView: View {
                 .foregroundColor(.white).cornerRadius(14)
             }.disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
         }
-        .padding(.horizontal).padding(.vertical, 10).background(.ultraThinMaterial)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .adaptiveLiquidGlass()
+        .padding(.horizontal, 12).padding(.bottom, 4)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func adaptiveLiquidGlass() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
+        } else {
+            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        }
+        #else
+        self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+        #endif
     }
 }
