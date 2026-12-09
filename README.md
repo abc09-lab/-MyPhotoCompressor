@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="icon.png" width="110" height="110" style="border-radius: 24px;" />
+  <img src="icon.PNG" width="110" height="110" style="border-radius: 24px;" />
   <h1>📱 MyPhotoCompressor — 全能無損日期壓縮與極客工具箱</h1>
   <p><b>100% 本地離線 · 鎖死日期與 GPS · 影音剪輯 · 解壓打包 · 倉頡字典</b></p>
   <p>專為 iOS 設計的純本地多合一媒體與空間管理神器，無廣告、無次數限制，完美支援 <b>SideStore / LiveContainer / TrollStore</b> 自簽安裝。</p>
