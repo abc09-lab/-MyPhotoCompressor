@@ -1,0 +1,96 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ArchiveCenterSheet: View {
+    @Environment(\.dismiss) var dismiss
+    let selectedItems: [MediaItem]
+    let isEN: Bool
+
+    @State private var showFileImporter = false
+    @State private var statusText = "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz"
+    @State private var zipFileName = "Photos_Backup"
+    @State private var isWorking = false
+    @State private var shareURL: URL?
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section(header: Text(isEN ? "1. Extract Archive to Files App" : "1. 匯入並解壓縮檔案（自動存至檔案 App）")) {
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label(isEN ? "Select Archive (.zip / .7z / .tar / .gz)" : "從「檔案」App 揀選壓縮包解壓", systemImage: "doc.zipper")
+                            .font(.headline)
+                    }
+                    .disabled(isWorking)
+
+                    Text(statusText)
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+
+                Section(header: Text(isEN ? "2. Pack Selected Photos/Videos to ZIP" : "2. 將已選相片/影片無損打包成 ZIP")) {
+                    TextField(isEN ? "ZIP Filename" : "輸入 ZIP 檔案名稱", text: $zipFileName)
+                    Button {
+                        packSelected()
+                    } label: {
+                        HStack {
+                            Label(isEN ? "Pack \(selectedItems.count) Items to ZIP" : "打包已選 \(selectedItems.count) 個項目成 ZIP", systemImage: "archivebox.fill")
+                            if isWorking { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(selectedItems.isEmpty || isWorking)
+
+                    if let url = shareURL {
+                        ShareLink(item: url) {
+                            Label(isEN ? "Share / AirDrop ZIP" : "立即分享 / AirDrop 該 ZIP 檔", systemImage: "square.and.arrow.up")
+                                .foregroundColor(.green).bold()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(isEN ? "Unzip & ZIP Packer" : "全能解壓縮與打包")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } }
+            }
+            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.archive, .zip, .gzip, .bz2, .data], allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    extractFile(url)
+                }
+            }
+        }
+    }
+
+    private func extractFile(_ url: URL) {
+        isWorking = true
+        statusText = isEN ? "Extracting..." : "正在解壓縮中..."
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                let res = try ArchiveEngine.extractArchive(from: url)
+                DispatchQueue.main.async {
+                    statusText = isEN ? "✅ Extracted \(res.fileCount) files to Files App -> \(res.folderName)" : "✅ 成功解壓 \(res.fileCount) 個檔案至「檔案」App ➔ \(res.folderName)"
+                    isWorking = false
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    statusText = "❌ \(error.localizedDescription)"
+                    isWorking = false
+                }
+            }
+        }
+    }
+
+    private func packSelected() {
+        isWorking = true
+        statusText = isEN ? "Packing..." : "正在打包原始檔案..."
+        let cleanName = zipFileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Archive" : zipFileName
+        Task {
+            let url = await ArchiveEngine.packAssetsToZip(items: selectedItems, zipName: cleanName)
+            await MainActor.run {
+                shareURL = url
+                statusText = url != nil ? (isEN ? "✅ Saved \(cleanName).zip to Files App" : "✅ 已打包並儲存 \(cleanName).zip 至「檔案」App") : "❌ 打包失敗"
+                isWorking = false
+            }
+        }
+    }
+}

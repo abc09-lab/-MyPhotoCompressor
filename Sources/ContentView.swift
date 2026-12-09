@@ -23,7 +23,7 @@ struct ContentView: View {
     @State private var convertLiveToStatic: Bool = true
     @State private var videoResolution: VideoResolutionOption = .p1080
     @State private var videoCodec: VideoCodecOption = .hevc
-    @State private var targetMbps: Double = 0 // 0 代表自動
+    @State private var targetMbps: Double = 0
     @State private var origActionMode: OriginalActionMode = .moveToFiles
 
     private var t: L10n { L10n(lang: appLang) }
@@ -47,13 +47,48 @@ struct ContentView: View {
     }
 
     var body: some View {
+        TabView {
+            compressTabView
+                .tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }
+
+            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en)
+                .tabItem { Label(appLang == .en ? "Unzip/ZIP" : "解壓打包", systemImage: "doc.zipper") }
+
+            ToolboxTabView(vm: vm, isEN: appLang == .en, onOpenBrowser: { openBrowser() })
+                .tabItem { Label(appLang == .en ? "Toolbox" : "媒體工具箱", systemImage: "wand.and.stars") }
+        }
+        .sheet(isPresented: $showPickerSheet) {
+            MediaBrowserSheet(
+                selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText,
+                mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum,
+                formatFilter: $formatFilter, minSizeFilter: $minSizeFilter, sortField: $sortField, sortOrder: $sortOrder,
+                albums: vm.albums, availableFormats: availableFormats,
+                filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) }
+            )
+        }
+        .sheet(isPresented: $showGuideSheet) { GuideAndUpdateSheet() }
+        .sheet(isPresented: $showCompareSheet) {
+            if let sample = vm.selectedItemsList.first(where: { !$0.isVideo }) {
+                ComparePreviewSheet(item: sample, format: photoFormat, quality: photoQuality, scale: photoScale)
+            }
+        }
+        .onAppear {
+            PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
+                if (status == .authorized || status == .limited) && vm.allItems.isEmpty { Task { @MainActor in vm.loadPhotoLibrary() } }
+            }
+        }
+    }
+
+    private func openBrowser() {
+        if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
+        showPickerSheet = true
+    }
+
+    private var compressTabView: some View {
         NavigationView {
             Form {
                 Section(header: Text(t.sec1Title)) {
-                    Button {
-                        if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
-                        showPickerSheet = true
-                    } label: {
+                    Button { openBrowser() } label: {
                         HStack {
                             Label(vm.selectedIDs.isEmpty ? t.openBrowser : t.selectedCount(vm.selectedIDs.count), systemImage: "slider.horizontal.3").font(.headline)
                             if vm.isCalculatingSizes { Spacer(); ProgressView() }
@@ -76,17 +111,9 @@ struct ContentView: View {
                 }
 
                 Section(header: Text(t.sec2Title)) {
-                    Picker("\(t.outputFormat) (\(vm.selectedFormatBadge))", selection: $photoFormat) {
-                        ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    VStack(alignment: .leading) {
-                        Text(t.photoQuality(Int(photoQuality * 100)))
-                        Slider(value: $photoQuality, in: 0.3...0.95, step: 0.05)
-                    }
-                    VStack(alignment: .leading) {
-                        Text(t.photoScale(Int(photoScale * 100)))
-                        Slider(value: $photoScale, in: 0.5...1.0, step: 0.1)
-                    }
+                    Picker("\(t.outputFormat) (\(vm.selectedFormatBadge))", selection: $photoFormat) { ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                    VStack(alignment: .leading) { Text(t.photoQuality(Int(photoQuality * 100))); Slider(value: $photoQuality, in: 0.3...0.95, step: 0.05) }
+                    VStack(alignment: .leading) { Text(t.photoScale(Int(photoScale * 100))); Slider(value: $photoScale, in: 0.5...1.0, step: 0.1) }
                     Toggle(appLang == .en ? "Convert Live Photo to Static (\(vm.selectedLivePhotoCount) selected)" : "將原況相片轉為靜態相片（已選 \(vm.selectedLivePhotoCount) 張）", isOn: $convertLiveToStatic)
                 }
 
@@ -100,9 +127,7 @@ struct ContentView: View {
                 }
 
                 Section(header: Text(t.sec4Title)) {
-                    Picker(appLang == .en ? "Original Files Action" : "壓縮後原檔處理方式", selection: $origActionMode) {
-                        ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                    Picker(appLang == .en ? "Original Files Action" : "壓縮後原檔處理方式", selection: $origActionMode) { ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                     Button {
                         vm.startBatchCompression(photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale, convertLiveToStatic: convertLiveToStatic, videoRes: videoResolution, videoCodec: videoCodec, targetMbps: targetMbps, origMode: origActionMode)
                     } label: {
@@ -113,41 +138,14 @@ struct ContentView: View {
                             Spacer()
                         }
                     }.disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
-
                     Text(vm.progressText).font(.footnote).foregroundColor(.secondary)
-                    if vm.savedBytes > 0 {
-                        Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file))).bold().foregroundColor(.green)
-                    }
+                    if vm.savedBytes > 0 { Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file))).bold().foregroundColor(.green) }
                 }
             }
             .navigationTitle(t.appTitle)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button { appLang = (appLang == .zh ? .en : .zh) } label: { Label(appLang == .zh ? "EN" : "繁中", systemImage: "globe").font(.caption).bold() }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showGuideSheet = true } label: { Label(t.guideBtn, systemImage: "questionmark.circle") }
-                }
-            }
-            .sheet(isPresented: $showPickerSheet) {
-                MediaBrowserSheet(
-                    selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText,
-                    mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum,
-                    formatFilter: $formatFilter, minSizeFilter: $minSizeFilter, sortField: $sortField, sortOrder: $sortOrder,
-                    albums: vm.albums, availableFormats: availableFormats,
-                    filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) }
-                )
-            }
-            .sheet(isPresented: $showGuideSheet) { GuideAndUpdateSheet() }
-            .sheet(isPresented: $showCompareSheet) {
-                if let sample = vm.selectedItemsList.first(where: { !$0.isVideo }) {
-                    ComparePreviewSheet(item: sample, format: photoFormat, quality: photoQuality, scale: photoScale)
-                }
-            }
-        }
-        .onAppear {
-            PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
-                if (status == .authorized || status == .limited) && vm.allItems.isEmpty { Task { @MainActor in vm.loadPhotoLibrary() } }
+                ToolbarItem(placement: .navigationBarLeading) { Button { appLang = (appLang == .zh ? .en : .zh) } label: { Label(appLang == .zh ? "EN" : "繁中", systemImage: "globe").font(.caption).bold() } }
+                ToolbarItem(placement: .navigationBarTrailing) { Button { showGuideSheet = true } label: { Label(t.guideBtn, systemImage: "questionmark.circle") } }
             }
         }
     }
