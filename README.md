@@ -1,25 +1,30 @@
-# 📱 Local Photo & Video Batch Compressor | 全能無損日期相片影片壓縮器
-
-A 100% local, ad-free, unlimited iOS photo and video batch compressor & storage manager built with SwiftUI. Ready to compile via GitHub Actions for **SideStore / LiveContainer / TrollStore**.
-
-專為 iOS 設計嘅純本地離線相片與影片批量壓縮及空間管理工具，無廣告、無次數或數量限制。
+<div align="center">
+  <img src="icon.png" width="110" height="110" style="border-radius: 24px;" />
+  <h1>📱 MyPhotoCompressor — 全能無損日期壓縮與極客工具箱</h1>
+  <p><b>100% 本地離線 · 鎖死日期與 GPS · 影音剪輯 · 解壓打包 · 倉頡字典</b></p>
+  <p>專為 iOS 設計的純本地多合一媒體與空間管理神器，無廣告、無次數限制，完美支援 <b>SideStore / LiveContainer / TrollStore</b> 自簽安裝。</p>
+</div>
 
 ---
 
-## ✨ Key Features | 核心功能
+## ✨ 全新介面與核心亮點 | What's New & Key Features
 
-* **🔒 100% Date & GPS Lock | 鎖死原始日期與 GPS 位置**
-  * Preserves original `creationDate`, GPS coordinates, and EXIF metadata. Forces original dates onto **web images & screenshots without EXIF**.
-  * 完整保留拍攝日期、GPS 位置及 EXIF，連無相機資料嘅 Safari 網圖與截圖都能 100% 鎖死原本舊日期。
-* **📦 Export Originals to Files App | 原檔搬移至「檔案」App 備份**
-  * Automatically exports original files (preserving `IMG_XXXX` filenames & dates) into `Files App -> Originals_Backup` before removing them from Photos, making PC/Mac/AirDrop transfer effortless.
-  * 支援將原檔無損匯出至「檔案」App 獨立資料夾（完整保留原檔名與日期）再從相簿移除，方便隨時過落電腦或另一部手機。
-* **🎬 8K–144p Video & Custom Bitrate (Mbps) | 全解像度影片與自訂碼率**
-  * Supports **8K down to 144p**, **HEVC / H.264**, anti-upscale protection, and **custom target bitrate (Mbps)** (e.g., keep 4K resolution at 10 Mbps).
-  * 支援 8K 至 144p、防放大保護，並可自訂目標碼率（Mbps），保留高解像度同時大幅縮減體積。
-* **📸 Live Photo to Static & Split Compare | 原況轉靜態與畫質對比**
-  * Convert Live Photos into static photos to reclaim double storage, and preview before/after quality & file size with a split slider.
-  * 支援將原況相片（Live Photo）轉為靜態相片釋放雙倍空間，並內置壓縮前後分屏畫質與容量對比預覽。
-* **🔍 Size Threshold Filter & Drag-to-Select | 大細門檻過濾與滑動多選**
-  * Filter by minimum file size (`> 2MB`, `> 5MB`, `> 50MB`), iOS Smart Albums, custom albums, formats, and swipe to batch select with edge auto-scrolling.
-  * 支援檔案大細門檻過濾、系統智慧相簿篩選及邊緣自動捲動滑動多選。
+### 🗜️ 1. 專業級相片與影片批量壓縮（Compress）
+* **🔒 100% 鎖死原始日期與 GPS**：完整保留拍攝時間、地點與 EXIF，連**無 EXIF 的 Safari 網圖與截圖**都能強制鎖死原本舊日期。
+* **📦 原檔無損匯出至「檔案」App**：自動按原檔名（`IMG_XXXX`）與原日期備份至 `Files App -> Originals_Backup` 再清理相簿，過電腦極方便。
+* **🎬 8K–144p 影片與自訂碼率（Mbps）**：支援 HEVC / H.264、防放大保護、一鍵情境預設（無感微壓／社交傳送／極限清位），以及 Live Photo 轉靜態相片。
+* **🔍 畫質分屏對比與滑動多選**：內置壓縮前後分屏對比滑桿、大細門檻過濾（`>2MB` / `>5MB` / `>50MB`）及邊緣自動捲動多選。
+
+### 🧰 2. 全能瑞士軍刀工具箱（All-in-One Toolbox）
+* **🎞️ 影音工坊**：支援多圖並排拼圖調色合併 PDF、影片極速裁剪／變速／多段合併、以及一鍵無損提取純音訊（`.m4a`）。
+* **📦 本地解壓與打包（Archive）**：支援常見壓縮包解壓縮與檔案打包，無縫銜接「檔案」App 工作流。
+* **⌨️ 隨身極客工具**：內置**離線圖片掃字（中/英/日 OCR）**、**高清 QR Code 生成器**、**程式碼行號筆記本**，以及**香港倉頡 / 速成拆碼字典與練習**。
+
+### 🎨 3. 現代化卡片介面與 iOS 26/27 適配
+* 採用全新模組化卡片儀表板、懸浮動態執行列，並支援 **iOS 26/27 原生 Liquid Glass 液態玻璃**視覺效果。
+
+---
+
+## 🚀 安裝方式 | Installation
+1. 前往本專案右側的 **[Releases](../../releases)** 頁面，下載最新版本的 `MyPhotoCompressor.ipa`。
+2. 匯入 **TrollStore**、**SideStore** 或 **LiveContainer** 即可離線永久使用。
