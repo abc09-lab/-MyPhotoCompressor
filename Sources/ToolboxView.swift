@@ -1,107 +1,170 @@
 import SwiftUI
-import Photos
 
 struct ToolboxTabView: View {
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
     let onOpenBrowser: () -> Void
+    @State private var activeSheet: ActiveTool?
 
-    @State private var showCollageSheet = false
-    @State private var showVideoClipSheet = false
-    @State private var showCangjieSheet = false
-    @State private var showNotesSheet = false
+    enum ActiveTool: Identifiable {
+        case collage, videoClip, audio, ocr, qr, cangjie, notes
+        var id: Int { hashValue }
+    }
 
-    @State private var audioName = "Extracted_Audio"
-    @State private var audioStatus = ""
-    @State private var audioURL: URL?
-
-    @State private var ocrText = ""
-    @State private var isWorking = false
-    @State private var qrInput = "https://github.com"
-    @State private var qrImage: UIImage?
+    private var photos: [MediaItem] { vm.selectedItemsList.filter { !$0.isVideo } }
+    private var videos: [MediaItem] { vm.selectedItemsList.filter { $0.isVideo } }
+    private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
 
     var body: some View {
-        NavigationView {
-            Form {
-                Section(header: Text(isEN ? "Selected Media (\(vm.selectedIDs.count))" : "當前已選項目（\(vm.selectedIDs.count) 項）")) {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    // 1. 頂部媒體選擇膠囊卡
                     Button(action: onOpenBrowser) {
-                        Label(isEN ? "Select Photos / Videos from Browser" : "前往高級相簿挑選相片 / 影片", systemImage: "photo.badge.plus")
-                    }
-                }
+                        HStack(spacing: 12) {
+                            Image(systemName: vm.selectedIDs.isEmpty ? "photo.badge.plus" : "checkmark.circle.fill")
+                                .font(.title2).foregroundColor(.accentColor)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(vm.selectedIDs.isEmpty ? (isEN ? "Pick Media First" : "尚未挑選相片或影片") : (isEN ? "\(vm.selectedIDs.count) Selected" : "已挑選 \(vm.selectedIDs.count) 個項目")).font(.headline)
+                                Text(isEN ? "\(photos.count) Photos · \(videos.count) Videos" : "\(photos.count) 張相 · \(videos.count) 段片（點擊重選）").font(.caption).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(.secondary)
+                        }
+                        .padding().background(Color(.secondarySystemGroupedBackground)).cornerRadius(16)
+                    }.buttonStyle(.plain)
 
-                Section(header: Text(isEN ? "1. Photo & Video Studio" : "1. 拼圖修色、PDF 與極速剪片")) {
-                    Button { showCollageSheet = true } label: {
-                        Label(isEN ? "Grid Collage, Color & PDF" : "多圖並排拼圖、修色與合併 PDF", systemImage: "rectangle.grid.2x2.fill").font(.headline)
-                    }.disabled(vm.selectedItemsList.filter { !$0.isVideo }.isEmpty)
-
-                    Button { showVideoClipSheet = true } label: {
-                        Label(isEN ? "Quick Video Trim, Speed & Merge" : "極速剪片（裁剪長短、變速、多段合併）", systemImage: "scissors").font(.headline)
-                    }.disabled(vm.selectedItemsList.filter { $0.isVideo }.isEmpty)
-                }
-
-                Section(header: Text(isEN ? "2. Productivity & Hong Kong Input" : "2. 隨身筆記與香港倉頡/速成字典")) {
-                    Button { showNotesSheet = true } label: {
-                        Label(isEN ? "Text & Code Editor (Line Numbers)" : "純文字與代碼筆記本（行號 / 尋找取代）", systemImage: "doc.plaintext")
-                    }
-                    Button { showCangjieSheet = true } label: {
-                        Label(isEN ? "Cangjie & Sucheng Lookup / Quiz" : "倉頡 / 速成拆碼字典 & 打字練習", systemImage: "keyboard")
-                    }
-                }
-
-                Section(header: Text(isEN ? "3. Extract M4A Audio from Video" : "3. 影片無損提取純音訊 (.m4a)")) {
-                    TextField(isEN ? "Audio Filename" : "輸入音訊檔名", text: $audioName)
-                    Button { extractAudio() } label: {
-                        Label(isEN ? "Extract Audio (.m4a)" : "從已選影片提取純音訊 (.m4a)", systemImage: "waveform")
-                    }.disabled(vm.selectedItemsList.filter { $0.isVideo }.isEmpty || isWorking)
-                    if !audioStatus.isEmpty { Text(audioStatus).font(.caption).foregroundColor(.green) }
-                    if let u = audioURL { ShareLink(item: u) { Label(isEN ? "Share / Play M4A" : "分享 / 播放 M4A 音訊", systemImage: "square.and.arrow.up") } }
-                }
-
-                Section(header: Text(isEN ? "4. Offline OCR & QR Code" : "4. 離線圖片掃字 (OCR) 與二維碼生成")) {
-                    Button { runOCR() } label: {
-                        Label(isEN ? "Scan Text from Photo (OCR)" : "提取已選相片入面嘅文字 (中英日)", systemImage: "text.viewfinder")
-                    }.disabled(vm.selectedItemsList.filter { !$0.isVideo }.isEmpty || isWorking)
-                    if !ocrText.isEmpty {
-                        TextEditor(text: $ocrText).frame(height: 100).font(.caption)
-                        Button(isEN ? "Copy Text" : "一鍵複製全部文字") { UIPasteboard.general.string = ocrText }.foregroundColor(.blue)
+                    // 2. 2x2 影音智能網格 (日後加新工具直接喺度加卡)
+                    LazyVGrid(columns: cols, spacing: 12) {
+                        ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: photos.isEmpty) { activeSheet = .collage }
+                        ToolCard(title: isEN ? "Video Studio" : "極速剪片", icon: "scissors", colors: [.purple, .pink], disabled: videos.isEmpty) { activeSheet = .videoClip }
+                        ToolCard(title: isEN ? "Extract M4A" : "提取純音訊", icon: "waveform", colors: [.orange, .red], disabled: videos.isEmpty) { activeSheet = .audio }
+                        ToolCard(title: isEN ? "Offline OCR" : "離線掃字", icon: "text.viewfinder", colors: [.mint, .teal], disabled: photos.isEmpty) { activeSheet = .ocr }
                     }
 
-                    TextField(isEN ? "Enter URL or Text" : "輸入網址、Wi-Fi 或任意文字", text: $qrInput)
-                    Button(isEN ? "Generate QR Code" : "即時生成高清 QR Code") { qrImage = MediaToolsEngine.generateQRCode(from: qrInput) }
-                    if let qImg = qrImage {
-                        HStack { Spacer(); Image(uiImage: qImg).interpolation(.none).resizable().frame(width: 150, height: 150); Spacer() }
-                        Button(isEN ? "Save QR to Photos" : "儲存 QR Code 至相片 App") {
-                            PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: qImg) }
-                        }.foregroundColor(.green)
+                    // 3. 隨身極客工具 (免選媒體即用)
+                    VStack(spacing: 10) {
+                        ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill", color: .indigo) { activeSheet = .cangjie }
+                        ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right", color: .green) { activeSheet = .notes }
+                        ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode", color: .blue) { activeSheet = .qr }
+                    }
+                }.padding()
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(isEN ? "Toolbox" : "瑞士軍刀工具箱")
+            .sheet(item: $activeSheet) { tool in
+                switch tool {
+                case .collage: CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
+                case .videoClip: VideoClipSheet(selectedVideos: videos, isEN: isEN)
+                case .cangjie: CangjieSheet(isEN: isEN)
+                case .notes: CodeNotesSheet(isEN: isEN)
+                case .audio: AudioExtractSheet(video: videos.first, isEN: isEN)
+                case .ocr: OCRScannerSheet(photo: photos.first, isEN: isEN)
+                case .qr: QRGeneratorSheet(isEN: isEN)
+                }
+            }
+        }
+    }
+}
+import Photos
+
+struct ToolCard: View {
+    let title: String, icon: String, colors: [Color], disabled: Bool, action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: icon).font(.title2.bold()).foregroundColor(.white)
+                    .frame(width: 40, height: 40)
+                    .background(LinearGradient(colors: disabled ? [.gray] : colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .cornerRadius(10)
+                Text(title).font(.subheadline.bold()).foregroundColor(disabled ? .secondary : .primary)
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground)).cornerRadius(16)
+            .opacity(disabled ? 0.6 : 1)
+        }.buttonStyle(.plain).disabled(disabled)
+    }
+}
+
+struct ToolRow: View {
+    let title: String, icon: String, color: Color, action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).foregroundColor(color).frame(width: 34, height: 34).background(color.opacity(0.15)).cornerRadius(8)
+                Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+            }.padding(12).background(Color(.secondarySystemGroupedBackground)).cornerRadius(14)
+        }.buttonStyle(.plain)
+    }
+}
+
+struct AudioExtractSheet: View {
+    let video: MediaItem?, isEN: Bool
+    @Environment(.dismiss) private var dismiss
+    @State private var name = "Extracted_Audio"
+    @State private var status = ""
+    @State private var url: URL?
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField(isEN ? "Filename" : "輸入音訊檔名", text: $name)
+                Button(isEN ? "Extract .m4a" : "開始提取無損 .m4a") {
+                    guard let v = video else { return }
+                    status = isEN ? "Extracting..." : "正在提取..."
+                    Task {
+                        let res = await MediaToolsEngine.extractAudioM4A(from: v.asset, outputName: name)
+                        await MainActor.run { url = res; status = res != nil ? "✅ 已存至檔案 App" : "❌ 失敗" }
+                    }
+                }
+                if !status.isEmpty { Text(status).font(.caption).foregroundColor(.green) }
+                if let u = url { ShareLink(item: u) }
+            }.navigationTitle(isEN ? "Extract Audio" : "提取純音訊")
+            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+        }
+    }
+}
+
+struct OCRScannerSheet: View {
+    let photo: MediaItem?, isEN: Bool
+    @Environment(.dismiss) private var dismiss
+    @State private var text = ""
+    var body: some View {
+        NavigationStack {
+            VStack {
+                TextEditor(text: $text).padding(8).background(Color(.secondarySystemGroupedBackground)).cornerRadius(12).padding()
+                Button(isEN ? "Copy Text" : "一鍵複製文字") { UIPasteboard.general.string = text }.buttonStyle(.borderedProminent).padding(.bottom)
+            }.navigationTitle(isEN ? "Offline OCR" : "離線掃字")
+            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+            .onAppear {
+                guard let p = photo else { return }
+                Task {
+                    if let img = await CollageAndColorEngine.loadImages(from: [p]).first {
+                        let res = await MediaToolsEngine.recognizeText(from: img)
+                        await MainActor.run { text = res.isEmpty ? "（未偵測到文字）" : res }
                     }
                 }
             }
-            .navigationTitle(isEN ? "All-in-One Toolbox" : "全能瑞士軍刀工具箱")
-            .sheet(isPresented: $showCollageSheet) { CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN) }
-            .sheet(isPresented: $showVideoClipSheet) { VideoClipSheet(selectedVideos: vm.selectedItemsList.filter { $0.isVideo }, isEN: isEN) }
-            .sheet(isPresented: $showCangjieSheet) { CangjieSheet(isEN: isEN) }
-            .sheet(isPresented: $showNotesSheet) { CodeNotesSheet(isEN: isEN) }
         }
     }
+}
 
-    private func extractAudio() {
-        guard let vid = vm.selectedItemsList.first(where: { $0.isVideo }) else { return }
-        isWorking = true; audioStatus = isEN ? "Extracting..." : "正在提取音訊..."
-        Task {
-            let url = await MediaToolsEngine.extractAudioM4A(from: vid.asset, outputName: audioName)
-            await MainActor.run { audioURL = url; audioStatus = url != nil ? "✅ 已儲存至「檔案」App：\(audioName).m4a" : "❌ 提取失敗"; isWorking = false }
-        }
-    }
-
-    private func runOCR() {
-        guard let photo = vm.selectedItemsList.first(where: { !$0.isVideo }) else { return }
-        isWorking = true
-        Task {
-            let imgs = await CollageAndColorEngine.loadImages(from: [photo])
-            if let first = imgs.first {
-                let res = await MediaToolsEngine.recognizeText(from: first)
-                await MainActor.run { ocrText = res.isEmpty ? "（未偵測到文字）" : res; isWorking = false }
-            }
+struct QRGeneratorSheet: View {
+    let isEN: Bool
+    @Environment(.dismiss) private var dismiss
+    @State private var input = "https://github.com"
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField(isEN ? "URL or Text" : "輸入網址或文字", text: $input)
+                if let img = MediaToolsEngine.generateQRCode(from: input) {
+                    HStack { Spacer(); Image(uiImage: img).interpolation(.none).resizable().frame(width: 180, height: 180); Spacer() }
+                    Button(isEN ? "Save to Photos" : "儲存至相片 App") {
+                        PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: img) }
+                    }
+                }
+            }.navigationTitle("QR Code").toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
         }
     }
 }
