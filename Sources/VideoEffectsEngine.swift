@@ -73,7 +73,9 @@ enum VideoEffectsEngine {
             if !cfg.watermark.isEmpty, let wm = renderTextImage(cfg.watermark, canvas: targetSize) { output = wm.composited(over: output) }
             req.finish(with: output.cropped(to: CGRect(origin: .zero, size: targetSize)), context: ctx)
         }
-        comp?.renderSize = targetSize
+guard let rawComp = comp, let mutableComp = rawComp.mutableCopy() as? AVMutableVideoComposition else { return comp }
+mutableComp.renderSize = targetSize
+return mutableComp
         return comp
     }
     private static func applyFilter(_ img: CIImage, style: VideoFilterStyle) -> CIImage {
