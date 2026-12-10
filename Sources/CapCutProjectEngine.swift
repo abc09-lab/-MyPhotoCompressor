@@ -2,11 +2,9 @@ import Foundation
 import AVFoundation
 import CoreImage
 import UIKit
-
 enum ClipTransitionType: String, CaseIterable {
     case none = "無", dissolve = "疊化", black = "黑場", popIn = "彈入", popOut = "彈出"
 }
-
 enum SubtitleColorOption: String, CaseIterable {
     case white = "白字", yellow = "黃字", red = "紅字", cyan = "青字"
     var uiColor: UIColor {
@@ -16,7 +14,6 @@ enum SubtitleColorOption: String, CaseIterable {
         }
     }
 }
-
 struct VideoClipSegment: Identifiable {
     let id = UUID()
     let asset: AVAsset
@@ -31,7 +28,6 @@ struct VideoClipSegment: Identifiable {
     var thumbnails: [UIImage] = []
     var duration: Double { max(0.2, (trimEnd - trimStart) / speed) }
 }
-
 struct SubtitleOverlayItem: Identifiable {
     let id = UUID()
     var text: String
@@ -42,7 +38,6 @@ struct SubtitleOverlayItem: Identifiable {
     var posX: CGFloat = 0.5 // 0.0~1.0 畫面相對座標
     var posY: CGFloat = 0.85
 }
-
 struct AudioTrackItem: Identifiable {
     let id = UUID()
     let name: String
@@ -51,7 +46,6 @@ struct AudioTrackItem: Identifiable {
     var durationSec: Double
     var volume: Float = 1.0
 }
-
 struct EditorSnapshot {
     let segments: [VideoClipSegment]
     let subtitles: [SubtitleOverlayItem]
@@ -59,7 +53,6 @@ struct EditorSnapshot {
 }
 enum CapCutProjectEngine {
     private static let ciCtx = CIContext()
-
     struct SegmentWindow {
         let seg: VideoClipSegment
         let trackID: CMPersistentTrackID
@@ -67,7 +60,6 @@ enum CapCutProjectEngine {
         let endSec: Double
         let isDissolveIn: Bool
     }
-
     static func buildComposition(segments: [VideoClipSegment], muteOriginal: Bool, originalVol: Float, audioTracks: [AudioTrackItem]) async -> (AVMutableComposition, AVAudioMix?, [SegmentWindow])? {
         let comp = AVMutableComposition()
         guard let trackA = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 1),
@@ -79,22 +71,18 @@ enum CapCutProjectEngine {
         var windows: [SegmentWindow] = []
         var cursor: CMTime = .zero
         var totalEnd: CMTime = .zero
-
         for (idx, seg) in segments.enumerated() {
             guard let vTrack = try? await seg.asset.loadTracks(withMediaType: .video).first else { continue }
             let targetV = vTracks[idx % 2]
             let prevTrans = idx > 0 ? segments[idx - 1].transitionNext : .none
             let overlap = (prevTrans == .dissolve && seg.duration > 0.7) ? 0.5 : 0.0
             if overlap > 0 { cursor = CMTimeSubtract(cursor, CMTime(seconds: overlap, preferredTimescale: 600)) }
-
             let rawRange = CMTimeRange(start: CMTime(seconds: seg.trimStart, preferredTimescale: 600), end: CMTime(seconds: seg.trimEnd, preferredTimescale: 600))
             let scaledDur = CMTime(seconds: seg.duration, preferredTimescale: 600)
             let insertRange = CMTimeRange(start: cursor, duration: rawRange.duration)
-
             try? targetV.insertTimeRange(rawRange, of: vTrack, at: cursor)
             if idx == 0, let pref = try? await vTrack.load(.preferredTransform) { trackA.preferredTransform = pref; trackB.preferredTransform = pref }
             targetV.scaleTimeRange(insertRange, toDuration: scaledDur)
-
             if aTracks.count == 2, let aTrack = try? await seg.asset.loadTracks(withMediaType: .audio).first {
                 let targetA = aTracks[idx % 2]
                 try? targetA.insertTimeRange(rawRange, of: aTrack, at: cursor)
@@ -109,10 +97,6 @@ enum CapCutProjectEngine {
             let sSec = CMTimeGetSeconds(cursor)
             cursor = CMTimeAdd(cursor, scaledDur)
             windows.append(SegmentWindow(seg: seg, trackID: targetV.trackID, startSec: sSec, endSec: CMTimeGetSeconds(cursor), isDissolveIn: overlap > 0))
-            let sSec = CMTimeGetSeconds(cursor)
-            cursor = CMTimeAdd(cursor, scaledDur)
-            let eSec = CMTimeGetSeconds(cursor)
-            windows.append(SegmentWindow(seg: seg, trackID: targetV.trackID, startSec: sSec, endSec: eSec, isDissolveIn: overlap > 0))
             if seg.transitionNext == .black {
                 let blackRange = CMTimeRange(start: cursor, duration: CMTime(seconds: 0.35, preferredTimescale: 600))
                 for trk in aTracks { trackRamps[trk.trackID, default: []].append((blackRange, 0, 0)) }
@@ -120,7 +104,6 @@ enum CapCutProjectEngine {
             }
             totalEnd = max(totalEnd, cursor)
         }
-
         for aTrk in aTracks {
             let p = AVMutableAudioMixInputParameters(track: aTrk); p.setVolume(originalVol, at: .zero)
             for (r, sVol, eVol) in trackRamps[aTrk.trackID] ?? [] {
@@ -154,11 +137,9 @@ enum CapCutProjectEngine {
             case .r1_1: return CGSize(width: 1080, height: 1080)
             }
         }()
-
         let rawComp = try? await AVVideoComposition.videoComposition(with: comp) { req in
             let t = CMTimeGetSeconds(req.compositionTime)
             let activeWins = windows.filter { t >= $0.startSec && t < $0.endSec }
-
             // 1. 黑場空白區直接輸出純黑畫面（解決黑場錯位問題）
             guard let topWin = activeWins.last else {
                 var black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
@@ -167,12 +148,13 @@ enum CapCutProjectEngine {
                 }
                 req.finish(with: black, context: ciCtx); return
             }
-
             // 2. 雙軌交疊區：同時合成前段淡出（prevWin）＋後段淡入（topWin）
-            var styled = processFrame(req.sourceImage(byTrackID: topWin.trackID), win: topWin, baseW: baseW, baseH: baseH)
+            let topSrc = req.sourceImage(byTrackID: topWin.trackID) ?? CIImage.empty()
+            var styled = processFrame(topSrc, win: topWin, baseW: baseW, baseH: baseH)
             if activeWins.count >= 2, let prevWin = activeWins.first, topWin.isDissolveIn {
                 let p = CGFloat(max(0, min(1, (t - topWin.startSec) / 0.5)))
-                let prevStyled = processFrame(req.sourceImage(byTrackID: prevWin.trackID), win: prevWin, baseW: baseW, baseH: baseH)
+                let prevSrc = req.sourceImage(byTrackID: prevWin.trackID) ?? CIImage.empty()
+                let prevStyled = processFrame(prevSrc, win: prevWin, baseW: baseW, baseH: baseH)
                 let fgAlpha = styled.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: p)])
                 styled = fgAlpha.composited(over: prevStyled)
             } else {
@@ -184,13 +166,11 @@ enum CapCutProjectEngine {
                     styled = styled.transformed(by: CGAffineTransform(translationX: baseW * (1 - sc) / 2, y: baseH * (1 - sc) / 2).scaledBy(x: sc, y: sc))
                 }
             }
-
             if let split = splitCompareX, split > 0 && split < 1 {
-                let rawTop = req.sourceImage(byTrackID: topWin.trackID).clampedToExtent()
+                let rawTop = (req.sourceImage(byTrackID: topWin.trackID)?.clampedToExtent()) ?? CIImage.empty()
                 let cutX = baseW * split
                 styled = styled.cropped(to: CGRect(x: 0, y: 0, width: cutX, height: baseH)).composited(over: rawTop.cropped(to: CGRect(x: cutX, y: 0, width: baseW - cutX, height: baseH)))
             }
-
             let fit = min(canvas.width / baseW, canvas.height / baseH)
             let fgW = baseW * fit, fgH = baseH * fit
             let fg = styled.cropped(to: CGRect(x: 0, y: 0, width: baseW, height: baseH))
@@ -209,7 +189,6 @@ enum CapCutProjectEngine {
         guard let valid = rawComp, let mut = valid.mutableCopy() as? AVMutableVideoComposition else { return rawComp }
         mut.renderSize = canvas; return mut
     }
-
     private static func processFrame(_ raw: CIImage, win: SegmentWindow, baseW: CGFloat, baseH: CGFloat) -> CIImage {
         var img = raw.clampedToExtent()
         if win.seg.mirror { img = img.transformed(by: CGAffineTransform(scaleX: -1, y: 1).translatedBy(x: -img.extent.width, y: 0)) }
@@ -220,7 +199,6 @@ enum CapCutProjectEngine {
         case .mono: return img.applyingFilter("CIPhotoEffectNoir")
         }
     }
-
     private static func renderSubtitle(_ sub: SubtitleOverlayItem, canvas: CGSize) -> CIImage? {
         let img = UIGraphicsImageRenderer(size: canvas).image { _ in
             let scale = canvas.width / 390.0

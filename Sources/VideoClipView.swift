@@ -1,17 +1,14 @@
 import SwiftUI
 import AVFoundation
-
 struct VideoClipSheet: View {
     let selectedVideos: [MediaItem]
     let isEN: Bool
     @Environment(\.dismiss) private var dismiss
-
     @State private var segments: [VideoClipSegment] = []
     @State private var subtitles: [SubtitleOverlayItem] = []
     @State private var audioTracks: [AudioTrackItem] = []
     @State private var undoStack: [EditorSnapshot] = []
     @State private var redoStack: [EditorSnapshot] = []
-
     @State private var selectedSegIdx = 0
     @State private var selectedSubID: UUID? = nil
     @State private var selectedAudioID: UUID? = nil
@@ -22,7 +19,6 @@ struct VideoClipSheet: View {
     @State private var timeObserver: Any?
     @State private var rebuildTask: Task<Void, Never>? = nil
     @State private var isSeeking = false
-
     @State private var ratio: VideoAspectRatio = .original
     @State private var blurBg = true
     @State private var splitFilterRatio: CGFloat? = nil
@@ -34,23 +30,18 @@ struct VideoClipSheet: View {
     @State private var isExporting = false
     @State private var statusMsg = ""
     @FocusState private var isInputFocused: Bool
-
     private var totalDuration: Double { max(0.2, segments.reduce(0) { $0 + $1.duration + ($1.transitionNext == .black ? 0.35 : 0) }) }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
                 // 1. 上方「預覽與匯出100%統一」實時畫布（支援手指拖動字幕位置與分屏線）
                 liveUnifiedPreview
                     .frame(maxWidth: .infinity).frame(height: 265).cornerRadius(12).padding(.horizontal, 12)
-
                 // 2. 分割 + 10步撤銷/重做 + 播放控制 + 時間軸縮放列
                 controlActionBar.padding(.horizontal, 14)
-
                 // 3. 多軌道時間軸（膠卷 + 可拖動綠字幕 + 可拖動橙音效）
                 CapCutTimelineView(segments: $segments, subtitles: $subtitles, audioTracks: $audioTracks, totalDuration: totalDuration, currentTime: $currentTime, selectedSegIdx: $selectedSegIdx, selectedSubID: $selectedSubID, selectedAudioID: $selectedAudioID, zoomScale: $zoomScale, onSelectTransition: setTransition, onScrub: scrubTo, onCommitEdit: { recordHistory(); scheduleRebuild() })
                     .padding(.horizontal, 12)
-
                 // 4. 情境參數編輯面板 + 底部圖示欄
                 bottomToolPanel.padding(.horizontal, 12)
                 capCutBottomIconBar
@@ -96,7 +87,6 @@ struct VideoClipSheet: View {
             }
         }
     }
-
     private var controlActionBar: some View {
         HStack(spacing: 12) {
             Button { splitAtPlayhead() } label: { Image(systemName: "scissors").padding(6).background(Color.white.opacity(0.15)).cornerRadius(6) }.tint(.yellow)
@@ -111,7 +101,6 @@ struct VideoClipSheet: View {
         }
         .font(.subheadline).foregroundColor(.white)
     }
-
     private var capCutBottomIconBar: some View {
         let items: [(String, String, Int)] = [("片段剪輯", "scissors", 0), ("畫布比例", "aspectratio", 1), ("單段濾鏡", "camera.filters", 2), ("自由字幕", "textformat", 3), ("多段音效", "music.note", 4)]
         return HStack {
@@ -125,7 +114,6 @@ struct VideoClipSheet: View {
             }
         }.padding(.vertical, 7).background(Color(white: 0.08))
     }
-
     @ViewBuilder
     private var bottomToolPanel: some View {
         VStack(spacing: 8) {
@@ -185,26 +173,22 @@ struct VideoClipSheet: View {
             }
         }.padding(10).background(Color.white.opacity(0.07)).cornerRadius(12)
     }
-
     private func recordHistory() {
         undoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
         if undoStack.count > 10 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
-
     private func performUndo() {
         guard let prev = undoStack.popLast() else { return }
         redoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
         segments = prev.segments; subtitles = prev.subtitles; audioTracks = prev.audioTracks
         selectedSegIdx = min(selectedSegIdx, max(0, segments.count - 1)); scheduleRebuild()
     }
-
     private func performRedo() {
         guard let next = redoStack.popLast() else { return }
         undoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
         segments = next.segments; subtitles = next.subtitles; audioTracks = next.audioTracks; scheduleRebuild()
     }
-
     private func scheduleRebuild() {
         rebuildTask?.cancel()
         let wasPlaying = isPlaying; let targetSec = currentTime
@@ -221,18 +205,16 @@ struct VideoClipSheet: View {
             }
         }
     }
-
     private func initSegments() async {
         var list: [VideoClipSegment] = []
         for item in selectedVideos {
             guard let av = await VideoEditorEngine.loadAVAsset(for: item.asset) else { continue }
             let dur = max(0.3, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
             let thumbs = await VideoEditorEngine.generateThumbnails(for: av, count: 6)
-list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimStart: 0, trimEnd: dur, thumbnails: thumbs, maxAssetDuration: dur))
+            list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, maxAssetDuration: dur, trimStart: 0, trimEnd: dur, thumbnails: thumbs))
         }
         await MainActor.run { segments = list; startTimeObserver(); scheduleRebuild() }
     }
-
     private func splitAtPlayhead() {
         var acc = 0.0
         for i in segments.indices {
@@ -251,30 +233,25 @@ list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimSta
         }
         statusMsg = "⚠️ 請先將紅線移到片段中間再按分割"
     }
-
     private func deleteSelectedSegment() {
         guard segments.count > 1, segments.indices.contains(selectedSegIdx) else { statusMsg = "⚠️ 至少保留一段影片"; return }
         recordHistory(); segments.remove(at: selectedSegIdx); selectedSegIdx = max(0, selectedSegIdx - 1); scheduleRebuild()
     }
-
     private func moveSegment(offset: Int) {
         let dest = selectedSegIdx + offset
         guard segments.indices.contains(selectedSegIdx), segments.indices.contains(dest) else { return }
         recordHistory(); segments.swapAt(selectedSegIdx, dest); selectedSegIdx = dest; scheduleRebuild()
     }
-
     private func setTransition(at idx: Int, type: ClipTransitionType) {
         recordHistory(); segments[idx].transitionNext = type
         statusMsg = "🔄 過渡已設為：\(type.rawValue)"; scheduleRebuild()
     }
-
     private func addSubtitle() {
         guard !subInput.isEmpty else { return }
         recordHistory()
         let newSub = SubtitleOverlayItem(text: subInput, startSec: currentTime, endSec: min(totalDuration, currentTime + 2.5))
         subtitles.append(newSub); selectedSubID = newSub.id; subInput = ""; isInputFocused = false; scheduleRebuild()
     }
-
     private func handleAudioImport(_ res: Result<URL, Error>) {
         guard case .success(let u) = res else { return }
         let granted = u.startAccessingSecurityScopedResource()
@@ -291,27 +268,23 @@ list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimSta
             }
         }
     }
-
     private func scrubTo(_ sec: Double) {
         if isPlaying { player.pause(); isPlaying = false }
         guard !isSeeking else { return }
         isSeeking = true; player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in isSeeking = false }
     }
-
     private func startTimeObserver() {
         if let obs = timeObserver { player.removeTimeObserver(obs) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
             if isPlaying { currentTime = CMTimeGetSeconds(t); if currentTime >= totalDuration - 0.05 { isPlaying = false; player.pause(); currentTime = 0; player.seek(to: .zero) } }
         }
     }
-
     private func cleanupAll() {
         rebuildTask?.cancel(); player.pause()
         if let obs = timeObserver { player.removeTimeObserver(obs); timeObserver = nil }
         for aud in audioTracks { try? FileManager.default.removeItem(at: aud.url) }
     }
     private func togglePlay() { if isPlaying { player.pause(); isPlaying = false } else { player.play(); isPlaying = true } }
-
     private func exportFinalVideo() {
         isExporting = true; statusMsg = "正在渲染匯出..."
         Task {
@@ -321,13 +294,11 @@ list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimSta
             await MainActor.run { isExporting = false; statusMsg = ok ? "✅ 已鎖死原日期儲存至相簿！" : "❌ 匯出失敗" }
         }
     }
-
     private func fmt(_ s: Double) -> String {
         let total = Int(s); let h = total / 3600; let m = (total % 3600) / 60; let sec = s.truncatingRemainder(dividingBy: 60)
         return h > 0 ? String(format: "%d:%02d:%04.1f", h, m, sec) : String(format: "%02d:%04.1f", m, sec)
     }
 }
-
 struct RawAVPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     var gravity: AVLayerVideoGravity = .resizeAspect

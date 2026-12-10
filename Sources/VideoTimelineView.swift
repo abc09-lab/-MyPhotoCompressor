@@ -1,5 +1,4 @@
 import SwiftUI
-
 struct CapCutTimelineView: View {
     @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
@@ -13,15 +12,12 @@ struct CapCutTimelineView: View {
     let onSelectTransition: (Int, ClipTransitionType) -> Void
     let onScrub: (Double) -> Void
     let onCommitEdit: () -> Void
-
     private var pxPerSec: CGFloat { 42 * zoomScale }
-
     var body: some View {
         let dur = max(0.2, totalDuration)
         let contentW = max(320, CGFloat(dur) * pxPerSec + 40)
         let playheadX = CGFloat(min(1, max(0, currentTime / dur))) * (contentW - 40)
         let tickStep = dur > 120 ? 10 : (dur > 40 ? 5 : 2)
-
         ScrollView(.horizontal, showsIndicators: true) {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -32,7 +28,6 @@ struct CapCutTimelineView: View {
                                 .frame(width: pxPerSec * CGFloat(tickStep), alignment: .leading)
                         }
                     }.frame(height: 12)
-
                     // 1. 多段膠卷軌道 ＋ 兩端黃色直接裁剪手柄 ＋ 轉場彈窗
                     HStack(spacing: 4) {
                         ForEach(Array($segments.enumerated()), id: \.element.id) { idx, $seg in
@@ -61,7 +56,6 @@ struct CapCutTimelineView: View {
                             }
                             .frame(width: segW, height: 42).cornerRadius(6)
                             .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSel ? Color.yellow : Color.clear, lineWidth: 2))
-
                             if idx < segments.count - 1 {
                                 Menu {
                                     ForEach(ClipTransitionType.allCases, id: \.self) { t in Button(t.rawValue) { onSelectTransition(idx, t) } }
@@ -73,12 +67,10 @@ struct CapCutTimelineView: View {
                             }
                         }
                     }
-
                     subtitleTrackRow(dur: dur)
                     audioTrackRow(dur: dur)
                 }
                 .padding(.top, 14).padding(.trailing, 40)
-
                 VStack(spacing: 0) {
                     Circle().fill(Color.red).frame(width: 14, height: 14)
                     Rectangle().fill(Color.red).frame(width: 2.5, height: 106)
@@ -98,7 +90,6 @@ struct CapCutTimelineView: View {
         }
         .frame(height: 128)
     }
-
     private func subtitleTrackRow(dur: Double) -> some View {
         ZStack(alignment: .leading) {
             Color.white.opacity(0.04).frame(height: 24).cornerRadius(4)
@@ -132,7 +123,6 @@ struct CapCutTimelineView: View {
             }
         }
     }
-
     private func audioTrackRow(dur: Double) -> some View {
         ZStack(alignment: .leading) {
             Color.white.opacity(0.04).frame(height: 24).cornerRadius(4)
