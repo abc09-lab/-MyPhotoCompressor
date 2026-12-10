@@ -1,6 +1,59 @@
 import SwiftUI
 import AVFoundation
 
+// MARK: 全域Toast工具
+struct ToastOverlay: ViewModifier {
+    @Binding var show: Bool
+    let message: String
+    func body(content: Content) -> some View {
+        ZStack {
+            content
+            if show {
+                Text(message)
+                    .font(.subheadline)
+                    .padding(.horizontal,16).padding(.vertical,8)
+                    .background(Color.black.opacity(0.75))
+                    .foregroundColor(.white)
+                    .cornerRadius(8)
+                    .transition(.opacity)
+                    .onAppear {
+                        DispatchQueue.main.asyncAfter(deadline: .now()+2.0) {
+                            withAnimation { show = false }
+                        }
+                    }
+            }
+        }
+    }
+}
+extension View {
+    func toast(isPresented:Binding<Bool>, message:String) -> some View {
+        self.modifier(ToastOverlay(show:isPresented, message:message))
+    }
+}
+
+// MARK: 新手引導彈窗
+struct OnboardingTipSheet: View {
+    @Binding var show: Bool
+    var body: some View {
+        VStack(spacing:12) {
+            Text("剪片工作台快速入門").font(.headline)
+            Divider()
+            Text("✂️ 點擊影片片段 → 黃色手柄可裁剪片段")
+            Text("🔄 片段中間「+」按鈕：選擇轉場效果")
+            Text("🅃 字幕：時間軸編輯，預覽畫布黃圈拖動改位置")
+            Text("🎵 音軌：左右白色手柄裁剪音樂長度")
+            Spacer().frame(height:8)
+            Button("明白，開始編輯") {
+                UserDefaults.standard.set(true, forKey:"hasShownTimelineOnboarding")
+                show = false
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(20)
+        .frame(maxWidth:.infinity)
+    }
+}
+
 struct VideoClipSheet: View {
     let selectedVideos: [MediaItem]
     let isEN: Bool
@@ -34,6 +87,13 @@ struct VideoClipSheet: View {
 
     @State private var totalDuration: Double = 0.2
     @State private var liveThrottleTask: Task<Void, Never>?
+
+    // Toast
+    @State private var showToast = false
+    @State private var toastText = ""
+
+    // P2新手引導
+    @State private var showOnboarding = false
 
     var body: some View {
         NavigationStack {
@@ -75,9 +135,22 @@ struct VideoClipSheet: View {
                 }
             }
             .fileImporter(isPresented: $showAudioPicker, allowedContentTypes: [.audio]) { handleAudioImport($0) }
-            .task { await initSegments() }
+            .task {
+                await initSegments()
+                let hasShow = UserDefaults.standard.bool(forKey:"hasShownTimelineOnboarding")
+                if !hasShow {
+                    await MainActor.run { showOnboarding = true }
+                }
+            }
             .onDisappear { cleanupAll() }
+            .sheet(isPresented:$showOnboarding) { OnboardingTipSheet(show:$showOnboarding).presentationDetents([.medium]) }
         }
+        .toast(isPresented:$showToast, message:toastText)
+    }
+
+    private func showToastMessage(_ msg:String) {
+        toastText = msg
+        withAnimation { showToast = true }
     }
 
     private var liveUnifiedPreview: some View {
@@ -94,7 +167,7 @@ struct VideoClipSheet: View {
                         }.onEnded { _ in recordHistory(); scheduleRebuildFull() })
                 }
             }
-            if let selID = selectedSubID, let idx = subtitles.firstIndex(where: {$0.id == selID}) {
+            if let selID = selectedSubID, let idx = subtitles.firstIndex(where:{$0.id == selID}) {
                 GeometryReader { g in
                     Circle().stroke(Color.yellow, lineWidth:2).frame(width:44,height:44)
                         .position(x: g.size.width*subtitles[idx].posX, y: g.size.height*subtitles[idx].posY)
@@ -113,13 +186,30 @@ struct VideoClipSheet: View {
     private var controlActionBar: some View {
         HStack(spacing:12) {
             Button { splitAtPlayhead() } label: { Image(systemName:"scissors").padding(6).background(Color.white.opacity(0.15)).cornerRadius(6) }.tint(.yellow)
-            Button { performUndo() } label: { Image(systemName:"arrow.uturn.backward") }.disabled(undoStack.isEmpty)
-            Button { performRedo() } label: { Image(systemName:"arrow.uturn.forward") }.disabled(redoStack.isEmpty)
+            Button { performUndo() } label: {
+                HStack(spacing:2) {
+                    Image(systemName:"arrow.uturn.backward")
+                    Text("撤銷")
+                }
+            }.disabled(undoStack.isEmpty)
+            Button { performRedo() } label: {
+                HStack(spacing:2) {
+                    Image(systemName:"arrow.uturn.forward")
+                    Text("重做")
+                }
+            }.disabled(redoStack.isEmpty)
             Spacer()
-            Button { togglePlay() } label: { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundColor(.white) }
+            Button { togglePlay() } label: {
+                HStack(spacing:4) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                    Text(isPlaying ? "暫停" : "播放")
+                }
+            }
             Spacer()
             Button { zoomScale = max(0.5, zoomScale - 0.3) } label: { Image(systemName:"minus.magnifyingglass") }
             Button { zoomScale = min(3.0, zoomScale + 0.3) } label: { Image(systemName:"plus.magnifyingglass") }
+            // ✅ 修復：移除 baseZoom，只重置 zoomScale
+            Button { zoomScale = 1.0 } label: { Text("重置") }
             Text("\(currentTime.fmtTimeString())/\(totalDuration.fmtTimeString())").font(.caption2.monospacedDigit()).foregroundColor(.gray)
         }
         .font(.subheadline).foregroundColor(.white)
@@ -133,8 +223,10 @@ struct VideoClipSheet: View {
                     VStack(spacing:3) {
                         Image(systemName:icon).font(.system(size:17))
                         Text(title).font(.system(size:10))
-                    }.frame(maxWidth:.infinity).foregroundColor(activeTool==idx ? .pink : .white.opacity(0.75))
+                    }
+                    .scaleEffect(activeTool == idx ? 1.08 : 1.0)
                 }
+                .foregroundColor(activeTool==idx ? .pink : .white.opacity(0.75))
             }
         }.padding(.vertical,7).background(Color(white:0.08))
     }
@@ -208,6 +300,7 @@ struct VideoClipSheet: View {
         redoStack.append(EditorSnapshot(segments:segments, subtitles:subtitles, audioTracks:audioTracks))
         segments=prev.segments; subtitles=prev.subtitles; audioTracks=prev.audioTracks
         selectedSegIdx=min(selectedSegIdx, max(0, segments.count-1))
+        showToastMessage("已撤銷")
         scheduleRebuildFull()
     }
     private func performRedo() {
@@ -215,6 +308,7 @@ struct VideoClipSheet: View {
         undoStack.append(EditorSnapshot(segments:segments, subtitles:subtitles, audioTracks:audioTracks))
         segments=next.segments; subtitles=next.subtitles; audioTracks=next.audioTracks
         selectedSegIdx=min(selectedSegIdx, max(0, segments.count-1))
+        showToastMessage("已重做")
         scheduleRebuildFull()
     }
 
@@ -245,13 +339,13 @@ struct VideoClipSheet: View {
                     let seekSec = min(targetSec, realDur)
                     currentTime = seekSec
                     player.replaceCurrentItem(with:item)
-                    // 拖拽掃描：放寬容差提升流暢
                     player.seek(to:CMTime(seconds:seekSec, preferredTimescale:600), toleranceBefore:CMTime(seconds:0.5, preferredTimescale:600), toleranceAfter:CMTime(seconds:0.5, preferredTimescale:600))
                     if wasPlaying { player.play() }
                 }
             } catch let err as NSError {
                 await MainActor.run {
                     statusMsg = "⚠️ \(err.localizedDescription)"
+                    showToastMessage(err.localizedDescription)
                 }
             }
         }
@@ -267,6 +361,7 @@ struct VideoClipSheet: View {
         }
         await MainActor.run {
             segments=list
+            if !segments.isEmpty { selectedSegIdx = 0 }
             startTimeObserver()
             scheduleRebuildFull()
         }
@@ -284,20 +379,24 @@ struct VideoClipSheet: View {
                 var p1=segments[i]; p1.trimEnd=splitPoint; p1.thumbnails=Array(segments[i].thumbnails.prefix(tCut))
                 var p2=segments[i]; p2.trimStart=splitPoint; p2.thumbnails=Array(segments[i].thumbnails.suffix(from:min(tCut, segments[i].thumbnails.count)))
                 segments.replaceSubrange(i...i, with:[p1,p2]); selectedSegIdx=i+1
-                statusMsg="✂️ 已分割（共 \(segments.count) 段）"
+                showToastMessage("✂️ 已分割片段")
                 scheduleRebuildFull()
                 return
             }
             acc=end
         }
-        statusMsg="⚠️ 請先將紅線移到片段中間再按分割"
+        showToastMessage("⚠️ 請將紅播放頭移到片段內再分割")
     }
 
     private func deleteSelectedSegment() {
-        guard segments.count>1, segments.indices.contains(selectedSegIdx) else { statusMsg="⚠️ 至少保留一段影片"; return }
+        guard segments.count>1, segments.indices.contains(selectedSegIdx) else {
+            showToastMessage("⚠️ 至少保留一段影片")
+            return
+        }
         recordHistory()
         segments.remove(at:selectedSegIdx)
         selectedSegIdx=max(0, selectedSegIdx-1)
+        showToastMessage("已刪除片段")
         scheduleRebuildFull()
     }
 
@@ -307,21 +406,26 @@ struct VideoClipSheet: View {
         recordHistory()
         segments.swapAt(selectedSegIdx, dest)
         selectedSegIdx=dest
+        showToastMessage("已移動片段")
         scheduleRebuildFull()
     }
 
     private func setTransition(at idx:Int, type:ClipTransitionType) {
         recordHistory()
         segments[idx].transitionNext=type
-        statusMsg="🔄 過渡已設為：\(type.rawValue)"
+        showToastMessage("已設定轉場：\(type.rawValue)")
         scheduleRebuildFull()
     }
 
     private func addSubtitle() {
-        guard !subInput.isEmpty else { return }
+        guard !subInput.isEmpty else {
+            showToastMessage("⚠️ 請輸入字幕文字")
+            return
+        }
         recordHistory()
         let newSub=SubtitleOverlayItem(text:subInput, startSec:currentTime, endSec:min(totalDuration, currentTime+2.5))
         subtitles.append(newSub); selectedSubID=newSub.id; subInput=""; isInputFocused=false
+        showToastMessage("已新增字幕")
         scheduleRebuildFull()
     }
 
@@ -330,7 +434,10 @@ struct VideoClipSheet: View {
         let granted=u.startAccessingSecurityScopedResource()
         defer { if granted { u.stopAccessingSecurityScopedResource() } }
         let safeURL=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+"_"+u.lastPathComponent)
-        guard (try? FileManager.default.copyItem(at:u, to:safeURL))!=nil else { return }
+        guard (try? FileManager.default.copyItem(at:u, to:safeURL))!=nil else {
+            showToastMessage("音樂檔案複製失敗")
+            return
+        }
         Task {
             let av=AVURLAsset(url:safeURL)
             let d=max(1.0, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
@@ -338,6 +445,7 @@ struct VideoClipSheet: View {
                 recordHistory()
                 let track=AudioTrackItem(name:u.lastPathComponent, url:safeURL, startSec:currentTime, durationSec:d)
                 audioTracks.append(track); selectedAudioID=track.id
+                showToastMessage("音樂匯入成功")
                 scheduleRebuildFull()
             }
         }
@@ -387,12 +495,19 @@ struct VideoClipSheet: View {
                 let ok = await VideoEffectsEngine.exportFinal(comp:built.0, videoComp:vComp, date:segments.first?.creationDate)
                 await MainActor.run {
                     isExporting=false
-                    statusMsg = ok ? "✅ 已鎖死原日期儲存至相簿！" : "❌ 匯出失敗"
+                    if ok {
+                        statusMsg = "✅ 已鎖死原日期儲存至相簿！"
+                        showToastMessage("匯出成功，已儲存到相簿")
+                    } else {
+                        statusMsg = "❌ 匯出失敗"
+                        showToastMessage("匯出失敗")
+                    }
                 }
             } catch let err as NSError {
                 await MainActor.run {
                     isExporting=false
                     statusMsg = "❌ 匯出錯誤：\(err.localizedDescription)"
+                    showToastMessage("匯出錯誤：\(err.localizedDescription)")
                 }
             }
         }

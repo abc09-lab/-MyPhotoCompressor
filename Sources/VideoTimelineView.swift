@@ -19,8 +19,6 @@ struct CapCutTimelineView: View {
     @State private var showDragTimeTip: Bool = false
     @State private var dragTipSec: Double = 0
     @State private var baseZoom: CGFloat = 1.0
-
-    // 拖拽初始值，解決 translation 累計導致跳動
     @State private var dragInitialDouble: Double?
 
     private var pxPerSec: CGFloat { 42 * zoomScale }
@@ -51,26 +49,31 @@ struct CapCutTimelineView: View {
                             ZStack(alignment: .trailing) {
                                 HStack(spacing: 0) {
                                     if isSel {
-                                        HStack {
-                                            Color.yellow.overlay(Text("⟷").foregroundColor(.black).font(.caption))
-                                        }
-                                        .frame(width: 12, height: 42)
-                                        .highPriorityGesture(
-                                            DragGesture(minimumDistance: 0)
-                                                .onChanged { v in
-                                                    if dragInitialDouble == nil { dragInitialDouble = seg.trimStart }
-                                                    showDragTimeTip = true
-                                                    let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
-                                                    seg.trimStart = max(0, min(seg.trimEnd - 0.3, dragInitialDouble! + delta))
-                                                    dragTipSec = seg.trimStart
-                                                    onCommitEditLive()
-                                                }
-                                                .onEnded { _ in
-                                                    dragInitialDouble = nil
-                                                    showDragTimeTip = false
-                                                    onCommitEditEnd()
-                                                }
-                                        )
+                                        Color.yellow
+                                            .overlay(Text("⟷").font(.caption2).foregroundColor(.black))
+                                            .overlay(alignment: .top) {
+                                                Text("拖動裁剪")
+                                                    .font(.system(size:8))
+                                                    .foregroundColor(.yellow)
+                                                    .offset(y:-14)
+                                            }
+                                            .frame(width: 12, height: 42)
+                                            .highPriorityGesture(
+                                                DragGesture(minimumDistance: 0)
+                                                    .onChanged { v in
+                                                        if dragInitialDouble == nil { dragInitialDouble = seg.trimStart }
+                                                        showDragTimeTip = true
+                                                        let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
+                                                        seg.trimStart = max(0, min(seg.trimEnd - 0.3, dragInitialDouble! + delta))
+                                                        dragTipSec = seg.trimStart
+                                                        onCommitEditLive()
+                                                    }
+                                                    .onEnded { _ in
+                                                        dragInitialDouble = nil
+                                                        showDragTimeTip = false
+                                                        onCommitEditEnd()
+                                                    }
+                                            )
                                     }
                                     HStack(spacing: 0) {
                                         if seg.thumbnails.isEmpty { Color.gray.opacity(0.35) }
@@ -92,37 +95,47 @@ struct CapCutTimelineView: View {
                                         selectedAudioID = nil
                                     }
                                     if isSel {
-                                        HStack {
-                                            Color.yellow.overlay(Text("⟷").foregroundColor(.black).font(.caption))
-                                        }
-                                        .frame(width: 12, height: 42)
-                                        .highPriorityGesture(
-                                            DragGesture(minimumDistance:0)
-                                                .onChanged { v in
-                                                    if dragInitialDouble == nil { dragInitialDouble = seg.trimEnd }
-                                                    showDragTimeTip = true
-                                                    let delta = Double(v.translation.width)/Double(pxPerSec)*seg.speed
-                                                    seg.trimEnd = max(seg.trimStart+0.3, min(seg.maxAssetDuration, dragInitialDouble! + delta))
-                                                    dragTipSec = seg.trimEnd
-                                                    onCommitEditLive()
-                                                }
-                                                .onEnded {_ in
-                                                    dragInitialDouble = nil
-                                                    showDragTimeTip = false
-                                                    onCommitEditEnd()
-                                                }
-                                        )
+                                        Color.yellow
+                                            .overlay(Text("⟷").font(.caption2).foregroundColor(.black))
+                                            .overlay(alignment: .top) {
+                                                Text("拖動裁剪")
+                                                    .font(.system(size:8))
+                                                    .foregroundColor(.yellow)
+                                                    .offset(y:-14)
+                                            }
+                                            .frame(width: 12, height: 42)
+                                            .highPriorityGesture(
+                                                DragGesture(minimumDistance:0)
+                                                    .onChanged { v in
+                                                        if dragInitialDouble == nil { dragInitialDouble = seg.trimEnd }
+                                                        showDragTimeTip = true
+                                                        let delta = Double(v.translation.width)/Double(pxPerSec)*seg.speed
+                                                        seg.trimEnd = max(seg.trimStart+0.3, min(seg.maxAssetDuration, dragInitialDouble! + delta))
+                                                        dragTipSec = seg.trimEnd
+                                                        onCommitEditLive()
+                                                    }
+                                                    .onEnded {_ in
+                                                        dragInitialDouble = nil
+                                                        showDragTimeTip = false
+                                                        onCommitEditEnd()
+                                                    }
+                                            )
                                     }
                                 }
                                 .frame(width: segW, height: 42)
                                 .cornerRadius(6)
+                                .shadow(color: isSel ? .yellow.opacity(0.5) : .clear, radius: 6)
                                 .overlay(RoundedRectangle(cornerRadius:6).stroke(isSel ? Color.yellow : Color.clear, lineWidth:2))
 
-                                // ✅轉場按鈕：overlay懸浮，**不佔HStack橫向寬度**，時間軸像素秒數嚴格對齊
                                 if idx < segments.count - 1 {
                                     Menu {
                                         ForEach(ClipTransitionType.allCases, id:\.self) { t in
-                                            Button(t.rawValue) { onSelectTransition(idx, t) }
+                                            Button { onSelectTransition(idx, t) } label: {
+                                                HStack {
+                                                    Text(t.rawValue)
+                                                    if seg.transitionNext == t { Image(systemName:"checkmark") }
+                                                }
+                                            }
                                         }
                                     } label: {
                                         Text(seg.transitionNext == .none ? "+" : seg.transitionNext.rawValue)
@@ -150,17 +163,23 @@ struct CapCutTimelineView: View {
                 .highPriorityGesture(
                     DragGesture(minimumDistance:0)
                         .onChanged { val in
-                            var rawSec = Double(max(0, min(contentW - 40, val.location.x)) / max(1, contentW - 40)) * dur
+                            showDragTimeTip = true
+                            dragTipSec = Double(max(0, min(contentW - 40, val.location.x)) / max(1, contentW - 40)) * dur
+                            var rawSec = dragTipSec
                             let snapPoints: [Double] = segments.flatMap { [$0.duration] }
                             for pt in snapPoints {
                                 if abs(rawSec - pt) < snapThresholdSec {
                                     rawSec = pt
                                     UIImpactFeedbackGenerator.tapticSnap()
+                                    dragTipSec = rawSec
                                     break
                                 }
                             }
+                            // ✅ 修復：拖拽播放頭同步更新 currentTime，紅線跟手移動
+                            currentTime = rawSec
                             onScrub(rawSec)
                         }
+                        .onEnded { _ in showDragTimeTip = false }
                 )
 
                 if showDragTimeTip {
@@ -177,6 +196,8 @@ struct CapCutTimelineView: View {
             .contentShape(Rectangle())
             .onTapGesture { loc in
                 let sec = Double(max(0, min(contentW - 40, loc.x)) / max(1, contentW - 40)) * dur
+                // ✅ 修復：點擊時間軸同步更新 currentTime
+                currentTime = sec
                 onScrub(sec)
             }
         }
@@ -200,7 +221,7 @@ struct CapCutTimelineView: View {
                 let isSel = selectedSubID == sub.id
                 HStack(spacing:0) {
                     if isSel {
-                        HStack { Color.white.overlay(Text("⟷").font(.system(size:8))) }
+                        Color.white.overlay(Text("⟷").font(.system(size:8)))
                             .frame(width:12,height:24)
                             .highPriorityGesture(DragGesture(minimumDistance:0)
                                 .onChanged {v in
@@ -222,7 +243,7 @@ struct CapCutTimelineView: View {
                             .onChanged {v in
                                 if dragInitialDouble == nil { dragInitialDouble = sub.startSec }
                                 showDragTimeTip=true
-                                let span = sub.endSec - sub.startSec
+                                let span = sub.endSec-sub.startSec
                                 let delta = Double(v.translation.width)/Double(pxPerSec)
                                 let newS = max(0, min(dur-span, dragInitialDouble! + delta))
                                 sub.startSec=newS; sub.endSec=newS+span
@@ -231,7 +252,7 @@ struct CapCutTimelineView: View {
                             }
                             .onEnded {_ in dragInitialDouble=nil; showDragTimeTip=false; onCommitEditEnd() })
                     if isSel {
-                        HStack { Color.white.overlay(Text("⟷").font(.system(size:8))) }
+                        Color.white.overlay(Text("⟷").font(.system(size:8)))
                             .frame(width:12,height:24)
                             .highPriorityGesture(DragGesture(minimumDistance:0)
                                 .onChanged {v in
@@ -245,6 +266,7 @@ struct CapCutTimelineView: View {
                     }
                 }
                 .frame(width:w,height:24).background(Color.teal).cornerRadius(5)
+                .shadow(color: isSel ? .teal.opacity(0.6) : .clear, radius:4)
                 .overlay(RoundedRectangle(cornerRadius:5).stroke(isSel ? Color.white : Color.clear, lineWidth:1.5))
                 .offset(x:CGFloat(sub.startSec)*pxPerSec)
             }
@@ -259,15 +281,15 @@ struct CapCutTimelineView: View {
                 let isSel = selectedAudioID == aud.id
                 HStack(spacing:0) {
                     if isSel {
-                        HStack { Color.white.overlay(Text("⟷").font(.system(size:8))) }
+                        Color.white.overlay(Text("⟷").font(.system(size:8)))
                             .frame(width:12,height:24)
                             .highPriorityGesture(DragGesture(minimumDistance:0)
                                 .onChanged {v in
                                     if dragInitialDouble == nil { dragInitialDouble = aud.startSec }
                                     showDragTimeTip=true
-                                    let delta = Double(v.translation.width)/Double(pxPerSec)
+                                    let delta=Double(v.translation.width)/Double(pxPerSec)
                                     let newStart = max(0, min(aud.startSec+aud.durationSec-0.5, dragInitialDouble! + delta))
-                                    aud.durationSec -= (newStart - aud.startSec)
+                                    aud.durationSec -= (newStart-aud.startSec)
                                     aud.startSec=newStart
                                     dragTipSec=newStart
                                     onCommitEditLive()
@@ -292,7 +314,7 @@ struct CapCutTimelineView: View {
                             }
                             .onEnded {_ in dragInitialDouble=nil; showDragTimeTip=false; onCommitEditEnd() })
                     if isSel {
-                        HStack { Color.white.overlay(Text("⟷").font(.system(size:8))) }
+                        Color.white.overlay(Text("⟷").font(.system(size:8)))
                             .frame(width:12,height:24)
                             .highPriorityGesture(DragGesture(minimumDistance:0)
                                 .onChanged {v in
@@ -300,13 +322,14 @@ struct CapCutTimelineView: View {
                                     showDragTimeTip=true
                                     let delta = Double(v.translation.width)/Double(pxPerSec)
                                     aud.durationSec = max(0.5, min(dur-aud.startSec, dragInitialDouble! + delta))
-                                    dragTipSec=aud.startSec + aud.durationSec
+                                    dragTipSec=aud.startSec+aud.durationSec
                                     onCommitEditLive()
                                 }
                                 .onEnded {_ in dragInitialDouble=nil; showDragTimeTip=false; onCommitEditEnd() })
                     }
                 }
                 .frame(width:w,height:24).background(Color.orange).cornerRadius(5)
+                .shadow(color: isSel ? .orange.opacity(0.6) : .clear, radius:4)
                 .overlay(RoundedRectangle(cornerRadius:5).stroke(isSel ? Color.white : Color.clear, lineWidth:1.5))
                 .offset(x:CGFloat(aud.startSec)*pxPerSec)
             }
