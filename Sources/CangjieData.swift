@@ -1,11 +1,23 @@
 import Foundation
 
+struct CangjieStep: Identifiable {
+    let id = UUID()
+    let index: Int
+    let key: Character
+    let radical: String
+    let role: String
+    let isSucheng: Bool
+    let hint: String
+}
+
 struct CangjieEntry: Identifiable {
     let id = UUID()
     let char: String
     let cjCode: String
     let suchengCode: String
     let radicals: String
+    let structureType: String
+    let steps: [CangjieStep]
 }
 
 enum CangjieEngine {
@@ -14,6 +26,16 @@ enum CangjieEngine {
         "H": "竹", "I": "戈", "J": "十", "K": "大", "L": "中", "M": "一", "N": "弓",
         "O": "人", "P": "心", "Q": "手", "R": "口", "S": "尸", "T": "廿", "U": "山",
         "V": "女", "W": "田", "X": "難", "Y": "卜", "Z": "重"
+    ]
+
+    static let radicalHints: [Character: String] = [
+        "A": "日、曰、巴", "B": "月、冂、爫、冖", "C": "金、八、丷、儿", "D": "木、寸、皮",
+        "E": "水、氵、又", "F": "火、灬、小、光", "G": "土、士", "H": "竹、丿、彳、禾",
+        "I": "戈、丶、广、厶", "J": "十、宀、艹", "K": "大、乂、病部", "L": "中、丨、衤、书",
+        "M": "一、厂、工、石", "N": "弓、乙、フ、了", "O": "人、亻、入、丘", "P": "心、忄、匕、七",
+        "Q": "手、扌、夫", "R": "口", "S": "尸、匚、己、司", "T": "廿、艹、並、业",
+        "U": "山、凵、乚", "V": "女、ㄑ、巛、衣", "W": "田、囗、母", "X": "難（特殊字形）",
+        "Y": "卜、辶、言、文", "Z": "重（特殊連體）"
     ]
 
     // 內置香港高頻常用字及易錯字倉頡碼庫
@@ -48,7 +70,20 @@ enum CangjieEngine {
             guard let code = dict[s] else { return nil }
             let sc = code.count <= 2 ? code : "\(code.first!)\(code.last!)"
             let rads = code.compactMap { keyToRadical[$0] }.joined(separator: " ")
-            return CangjieEntry(char: s, cjCode: code, suchengCode: sc, radicals: rads)
+            let chars = Array(code)
+            let steps: [CangjieStep] = chars.enumerated().map { idx, k in
+                let role: String = {
+                    if chars.count == 1 { return "單碼全取" }
+                    if idx == 0 { return "字首・首碼" }
+                    if idx == chars.count - 1 { return "字身・尾碼" }
+                    if chars.count >= 4 && idx == 1 { return "字首・尾碼" }
+                    return "字身・次碼"
+                }()
+                let isSC = (idx == 0 || idx == chars.count - 1)
+                return CangjieStep(index: idx + 1, key: k, radical: keyToRadical[k] ?? "", role: role, isSucheng: isSC, hint: radicalHints[k] ?? "")
+            }
+            let typeText = chars.count <= 2 ? "連體字（直接取首尾碼）" : "分體字（先拆字首，再拆字身）"
+            return CangjieEntry(char: s, cjCode: code, suchengCode: sc, radicals: rads, structureType: typeText, steps: steps)
         }
     }
 
@@ -57,3 +92,4 @@ enum CangjieEngine {
         return lookup(text: key).first!
     }
 }
+
