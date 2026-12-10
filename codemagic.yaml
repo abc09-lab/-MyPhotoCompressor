@@ -39,9 +39,10 @@ workflows:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            -IDEBuildingContinueAfterErrors=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_IDENTITY=""
+            CODE_SIGN_IDENTITY=""
 
       - name: Package IPA
         script: |
