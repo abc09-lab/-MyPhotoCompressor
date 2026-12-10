@@ -39,7 +39,7 @@ struct SubtitleOverlayItem: Identifiable {
     var endSec: Double
     var fontSize: CGFloat = 38
     var color: SubtitleColorOption = .white
-    var posX: CGFloat = 0.5 // 0.0~1.0 畫面相對座標
+    var posX: CGFloat = 0.5
     var posY: CGFloat = 0.85
 }
 
@@ -59,7 +59,7 @@ struct EditorSnapshot {
 }
 
 enum CapCutProjectEngine {
-    private static let ciCtx = CIContext()
+    private static let ciCtx = CIContext(options: [.useSoftwareRenderer: false])
 
     struct SegmentWindow {
         let seg: VideoClipSegment
@@ -69,10 +69,12 @@ enum CapCutProjectEngine {
         let isDissolveIn: Bool
     }
 
-    static func buildComposition(segments: [VideoClipSegment], muteOriginal: Bool, originalVol: Float, audioTracks: [AudioTrackItem]) async -> (AVMutableComposition, AVAudioMix?, [SegmentWindow])? {
+    static func buildComposition(segments: [VideoClipSegment], muteOriginal: Bool, originalVol: Float, audioTracks: [AudioTrackItem]) async throws -> (AVMutableComposition, AVAudioMix?, [SegmentWindow]) {
         let comp = AVMutableComposition()
         guard let trackA = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 1),
-              let trackB = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 2) else { return nil }
+              let trackB = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 2) else {
+            throw NSError(domain: "CapCutProjectEngine", code: -1, userInfo: [NSLocalizedDescriptionKey: "無法建立視頻軌道"])
+        }
         let vTracks = [trackA, trackB]
         let aTracks = muteOriginal ? [] : [comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 3), comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 4)].compactMap { $0 }
         var audioParams: [AVMutableAudioMixInputParameters] = []
@@ -82,7 +84,9 @@ enum CapCutProjectEngine {
         var totalEnd: CMTime = .zero
 
         for (idx, seg) in segments.enumerated() {
-            guard let vTrack = try? await seg.asset.loadTracks(withMediaType: .video).first else { continue }
+            guard let vTrack = try await seg.asset.loadTracks(withMediaType: .video).first else {
+                throw NSError(domain: "CapCutProjectEngine", code: -2, userInfo: [NSLocalizedDescriptionKey: "片段讀取視頻軌失敗"])
+            }
             let targetV = vTracks[idx % 2]
             let prevTrans = idx > 0 ? segments[idx - 1].transitionNext : .none
             let overlap = (prevTrans == .dissolve && seg.duration > 0.7) ? 0.5 : 0.0
@@ -92,17 +96,17 @@ enum CapCutProjectEngine {
             let scaledDur = CMTime(seconds: seg.duration, preferredTimescale: 600)
             let insertRange = CMTimeRange(start: cursor, duration: rawRange.duration)
 
-            try? targetV.insertTimeRange(rawRange, of: vTrack, at: cursor)
-            if idx == 0, let pref = try? await vTrack.load(.preferredTransform) {
+            try targetV.insertTimeRange(rawRange, of: vTrack, at: cursor)
+            if idx == 0, let pref = try await vTrack.load(.preferredTransform) {
                 trackA.preferredTransform = pref
                 trackB.preferredTransform = pref
             }
-            targetV.scaleTimeRange(insertRange, toDuration: scaledDur)
+            try targetV.scaleTimeRange(insertRange, toDuration: scaledDur)
 
-            if aTracks.count == 2, let aTrack = try? await seg.asset.loadTracks(withMediaType: .audio).first {
+            if aTracks.count == 2, let aTrack = try await seg.asset.loadTracks(withMediaType: .audio).first {
                 let targetA = aTracks[idx % 2]
-                try? targetA.insertTimeRange(rawRange, of: aTrack, at: cursor)
-                targetA.scaleTimeRange(insertRange, toDuration: scaledDur)
+                try targetA.insertTimeRange(rawRange, of: aTrack, at: cursor)
+                try targetA.scaleTimeRange(insertRange, toDuration: scaledDur)
                 if overlap > 0 {
                     let prevA = aTracks[(idx - 1) % 2]
                     let rampRange = CMTimeRange(start: cursor, duration: CMTime(seconds: overlap, preferredTimescale: 600))
@@ -139,11 +143,13 @@ enum CapCutProjectEngine {
 
         for item in audioTracks {
             let avAudio = AVURLAsset(url: item.url)
-            guard let srcTrack = try? await avAudio.loadTracks(withMediaType: .audio).first,
-                  let dur = try? await avAudio.load(.duration),
-                  let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else { continue }
+            guard let srcTrack = try await avAudio.loadTracks(withMediaType: .audio).first,
+                  let dur = try await avAudio.load(.duration),
+                  let track = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+                continue
+            }
             let playDur = min(CMTimeGetSeconds(dur), min(max(0.2, CMTimeGetSeconds(totalEnd) - item.startSec), item.durationSec))
-            try? track.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: playDur, preferredTimescale: 600)), of: srcTrack, at: CMTime(seconds: item.startSec, preferredTimescale: 600))
+            try track.insertTimeRange(CMTimeRange(start: .zero, duration: CMTime(seconds: playDur, preferredTimescale: 600)), of: srcTrack, at: CMTime(seconds: item.startSec, preferredTimescale: 600))
             let p = AVMutableAudioMixInputParameters(track: track)
             p.setVolume(item.volume, at: .zero)
             audioParams.append(p)
@@ -151,13 +157,15 @@ enum CapCutProjectEngine {
 
         let mix = AVMutableAudioMix()
         mix.inputParameters = audioParams
-        return totalEnd > .zero ? (comp, mix, windows) : nil
+        return (comp, mix, windows)
     }
 
-    static func buildUnifiedVideoComposition(for comp: AVMutableComposition, windows: [SegmentWindow], ratio: VideoAspectRatio, blurBg: Bool, subtitles: [SubtitleOverlayItem], splitCompareX: CGFloat?) async -> AVVideoComposition? {
-        guard let vTrack = try? await comp.loadTracks(withMediaType: .video).first,
-              let natSize = try? await vTrack.load(.naturalSize),
-              let pref = try? await vTrack.load(.preferredTransform) else { return nil }
+    static func buildUnifiedVideoComposition(for comp: AVMutableComposition, windows: [SegmentWindow], ratio: VideoAspectRatio, blurBg: Bool, subtitles: [SubtitleOverlayItem], splitCompareX: CGFloat?) async throws -> AVVideoComposition {
+        guard let vTrack = try await comp.loadTracks(withMediaType: .video).first,
+              let natSize = try await vTrack.load(.naturalSize),
+              let pref = try await vTrack.load(.preferredTransform) else {
+            throw NSError(domain: "CapCutProjectEngine", code: -3, userInfo: [NSLocalizedDescriptionKey: "讀取視頻軌元數據失敗"])
+        }
 
         let oriented = natSize.applying(pref)
         let baseW = max(1, abs(oriented.width)), baseH = max(1, abs(oriented.height))
@@ -170,11 +178,10 @@ enum CapCutProjectEngine {
             }
         }()
 
-        let rawComp = try? await AVVideoComposition.videoComposition(with: comp) { req in
+        let rawComp = try await AVVideoComposition.videoComposition(with: comp) { req in
             let t = CMTimeGetSeconds(req.compositionTime)
             let activeWins = windows.filter { t >= $0.startSec && t < $0.endSec }
 
-            // 黑場空白區直接輸出純黑畫面
             guard let topWin = activeWins.last else {
                 var black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
                 for sub in subtitles where t >= sub.startSec && t <= sub.endSec {
@@ -186,9 +193,7 @@ enum CapCutProjectEngine {
                 return
             }
 
-            // ✅ 使用 req.sourceImage 屬性（不再呼叫不存在 sourceImage(byTrackID:)）
             var styled = processFrame(req.sourceImage, win: topWin, baseW: baseW, baseH: baseH)
-
             let localT = t - topWin.startSec
             let prevTrans = windows.firstIndex(where: { $0.seg.id == topWin.seg.id }).flatMap { $0 > 0 ? windows[$0 - 1].seg.transitionNext : nil } ?? .none
             if localT < 0.45 && (prevTrans == .popIn || prevTrans == .popOut || topWin.isDissolveIn) {
@@ -227,8 +232,9 @@ enum CapCutProjectEngine {
             }
             req.finish(with: out.cropped(to: CGRect(origin: .zero, size: canvas)), context: ciCtx)
         }
-
-        guard let valid = rawComp, let mut = valid.mutableCopy() as? AVMutableVideoComposition else { return rawComp }
+        guard let mut = rawComp.mutableCopy() as? AVMutableVideoComposition else {
+            throw NSError(domain: "CapCutProjectEngine", code: -4, userInfo: [NSLocalizedDescriptionKey: "複製VideoComposition失敗"])
+        }
         mut.renderSize = canvas
         return mut
     }
@@ -261,5 +267,23 @@ enum CapCutProjectEngine {
             (sub.text as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attrs)
         }
         return CIImage(image: img)
+    }
+}
+
+// MARK: 工具擴展：震動反饋、格式化
+extension UIImpactFeedbackGenerator {
+    static func tapticSnap() {
+        let gen = UIImpactFeedbackGenerator(style: .light)
+        gen.impactOccurred()
+    }
+}
+
+extension Double {
+    func fmtTimeString() -> String {
+        let total = Int(self)
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let sec = self.truncatingRemainder(dividingBy: 60)
+        return h > 0 ? String(format: "%d:%02d:%04.1f", h, m, sec) : String(format: "%02d:%04.1f", m, sec)
     }
 }
