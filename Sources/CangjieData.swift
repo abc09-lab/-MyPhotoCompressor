@@ -39,7 +39,7 @@ enum CangjieEngine {
     ]
 
     // 內置香港高頻常用字及易錯字倉頡碼庫
-    static let dict: [String: String] = [
+    static let commonDict: [String: String] = [
         "的": "HAPI", "一": "M", "是": "AMYO", "不": "MF", "了": "NN", "在": "KLG", "人": "O", "有": "KB",
         "我": "HQI", "他": "OPD", "這": "YYMR", "個": "OWJR", "們": "OAN", "中": "L", "來": "DOO", "上": "YM",
         "大": "K", "為": "IKNF", "和": "HDR", "國": "WIRM", "地": "GPD", "到": "MGLN", "以": "VIO", "說": "YRCRU",
@@ -64,32 +64,47 @@ enum CangjieEngine {
         "鳳": "HNHAF", "龜": "NXU", "鬱": "DDHUH", "響": "YLRPA", "灣": "EVFN", "港": "ETCU", "香": "HDA"
     ]
 
+    private static var cachedFullDict: [String: String]?
+
+    static var fullDict: [String: String] {
+        if let loaded = cachedFullDict { return loaded }
+        var map = commonDict
+        if let url = Bundle.main.url(forResource: "cangjie5", withExtension: "txt"),
+           let raw = try? String(contentsOf: url, encoding: .utf8) {
+            var inBody = false
+            for line in raw.split(whereSeparator: \.isNewline) {
+                if line == "..." { inBody = true; continue }
+                if !inBody && (line.hasPrefix("---") || line.contains(":")) { continue }
+                if line.hasPrefix("#") { continue }
+                let parts = line.split(whereSeparator: \.isWhitespace)
+                if parts.count >= 2 && parts[0].count == 1 {
+                    let ch = String(parts[0]), code = String(parts[1]).uppercased()
+                    if map[ch] == nil { map[ch] = code }
+                }
+            }
+        }
+        cachedFullDict = map
+        return map
+    }
+
     static func lookup(text: String) -> [CangjieEntry] {
-        text.compactMap { ch in
+        let activeDict = fullDict
+        return text.compactMap { ch in
             let s = String(ch)
-            guard let code = dict[s] else { return nil }
+            guard let code = activeDict[s] else { return nil }
             let sc = code.count <= 2 ? code : "\(code.first!)\(code.last!)"
             let rads = code.compactMap { keyToRadical[$0] }.joined(separator: " ")
             let chars = Array(code)
             let steps: [CangjieStep] = chars.enumerated().map { idx, k in
-                let role: String = {
-                    if chars.count == 1 { return "單碼全取" }
-                    if idx == 0 { return "字首・首碼" }
-                    if idx == chars.count - 1 { return "字身・尾碼" }
-                    if chars.count >= 4 && idx == 1 { return "字首・尾碼" }
-                    return "字身・次碼"
-                }()
-                let isSC = (idx == 0 || idx == chars.count - 1)
-                return CangjieStep(index: idx + 1, key: k, radical: keyToRadical[k] ?? "", role: role, isSucheng: isSC, hint: radicalHints[k] ?? "")
+                let role = chars.count == 1 ? "單碼全取" : (idx == 0 ? "字首・首碼" : (idx == chars.count - 1 ? "字身・尾碼" : (chars.count >= 4 && idx == 1 ? "字首・尾碼" : "字身・次碼")))
+                return CangjieStep(index: idx + 1, key: k, radical: keyToRadical[k] ?? "", role: role, isSucheng: idx == 0 || idx == chars.count - 1, hint: radicalHints[k] ?? "")
             }
-            let typeText = chars.count <= 2 ? "連體字（直接取首尾碼）" : "分體字（先拆字首，再拆字身）"
-            return CangjieEntry(char: s, cjCode: code, suchengCode: sc, radicals: rads, structureType: typeText, steps: steps)
+            return CangjieEntry(char: s, cjCode: code, suchengCode: sc, radicals: rads, structureType: chars.count <= 2 ? "連體字（直接取首尾碼）" : "分體字（先拆字首，再拆字身）", steps: steps)
         }
     }
 
     static func randomQuizItem() -> CangjieEntry {
-        let key = dict.keys.randomElement() ?? "港"
+        let key = commonDict.keys.randomElement() ?? "港"
         return lookup(text: key).first!
     }
 }
-
