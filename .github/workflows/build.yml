@@ -57,16 +57,10 @@ jobs:
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
           zip -r MyPhotoCompressor.ipa Payload
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Release v1.0.${{ github.run_number }}
           body: |
-            ### 📱 全能無損日期相片與影片壓縮器 (MyPhotoCompressor)
-            * 🔒 100% 鎖死原始建立日期（含無 EXIF 網圖）與 GPS 位置
-            * 📦 支援原檔無損匯出至「檔案」App 備份或自動刪除
-            * 🎬 8K–144p 影片、自訂 Mbps 碼率、原況轉靜態及分屏畫質對比
+            ### 📱 全能無損日期壓縮與極客工具箱 (MyPhotoCompressor)
+            * 🎨 **全新卡片式介面**：加入一鍵情境預設（無感微壓／社交傳送／極限清位）及 iOS 26/27 Liquid Glass 適配
+            * 🔒 **無損日期批量壓縮**：100% 鎖死原始建立日期（含無 EXIF 網圖）與 GPS、原檔無損匯出至「檔案」App
+            * 🧰 **全能瑞士軍刀工具箱**：拼圖合併 PDF、極速剪片、提取純音訊（M4A）、離線掃字（OCR）、本地解壓打包及倉頡字典
             
             **安裝方式**：直接點擊下方 `MyPhotoCompressor.ipa` 下載，匯入 SideStore / LiveContainer / TrollStore 即可使用。
-          files: MyPhotoCompressor.ipa
