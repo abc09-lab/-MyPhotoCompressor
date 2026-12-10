@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CapCutTimelineView: View {
-    let segments: [VideoClipSegment]
+    @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
     @Binding var audioTracks: [AudioTrackItem]
     let totalDuration: Double
@@ -20,29 +20,47 @@ struct CapCutTimelineView: View {
         let dur = max(0.2, totalDuration)
         let contentW = max(320, CGFloat(dur) * pxPerSec + 40)
         let playheadX = CGFloat(min(1, max(0, currentTime / dur))) * (contentW - 40)
+        let tickStep = dur > 120 ? 10 : (dur > 40 ? 5 : 2)
 
         ScrollView(.horizontal, showsIndicators: true) {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 5) {
-                    // 0. 時間刻度標尺（每 2 秒顯示精準刻度）
+                    // 0. 智能步進時間刻度標尺（防長片卡頓）
                     HStack(spacing: 0) {
-                        ForEach(0...Int(dur / 2), id: \.self) { step in
-                            Text("\(step * 2)s").font(.system(size: 9, design: .monospaced)).foregroundColor(.gray)
-                                .frame(width: pxPerSec * 2, alignment: .leading)
+                        ForEach(0...Int(dur / Double(tickStep)), id: \.self) { step in
+                            Text("\(step * tickStep)s").font(.system(size: 9, design: .monospaced)).foregroundColor(.gray)
+                                .frame(width: pxPerSec * CGFloat(tickStep), alignment: .leading)
                         }
                     }.frame(height: 12)
 
-                    // 1. 多段膠卷軌道 ＋ 彈窗選單揀轉場
+                    // 1. 多段膠卷軌道 ＋ 兩端黃色直接裁剪手柄 ＋ 轉場彈窗
                     HStack(spacing: 4) {
-                        ForEach(Array(segments.enumerated()), id: \.element.id) { idx, seg in
-                            let segW = max(34, CGFloat(seg.duration) * pxPerSec - 16)
+                        ForEach(Array($segments.enumerated()), id: \.element.id) { idx, $seg in
+                            let segW = max(44, CGFloat(seg.duration) * pxPerSec - 16)
+                            let isSel = selectedSegIdx == idx
                             HStack(spacing: 0) {
-                                if seg.thumbnails.isEmpty { Color.gray.opacity(0.35) }
-                                else { ForEach(0..<seg.thumbnails.count, id: \.self) { i in Image(uiImage: seg.thumbnails[i]).resizable().scaledToFill().frame(width: segW / CGFloat(seg.thumbnails.count), height: 42).clipped() } }
+                                if isSel {
+                                    Color.yellow.frame(width: 12, height: 42).highPriorityGesture(DragGesture().onChanged { v in
+                                        let delta = (Double(v.translation.width) / Double(pxPerSec)) * seg.speed
+                                        seg.trimStart = max(0, min(seg.trimEnd - 0.3, seg.trimStart + delta))
+                                    }.onEnded { _ in onCommitEdit() })
+                                }
+                                HStack(spacing: 0) {
+                                    if seg.thumbnails.isEmpty { Color.gray.opacity(0.35) }
+                                    else { ForEach(0..<seg.thumbnails.count, id: \.self) { i in Image(uiImage: seg.thumbnails[i]).resizable().scaledToFill().frame(width: max(8, (segW - (isSel ? 24 : 0)) / CGFloat(seg.thumbnails.count)), height: 42).clipped() } }
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
+                                .onTapGesture { selectedSegIdx = idx; selectedSubID = nil; selectedAudioID = nil }
+                                if isSel {
+                                    Color.yellow.frame(width: 12, height: 42).highPriorityGesture(DragGesture().onChanged { v in
+                                        let delta = (Double(v.translation.width) / Double(pxPerSec)) * seg.speed
+                                        seg.trimEnd = max(seg.trimStart + 0.3, min(seg.maxAssetDuration, seg.trimEnd + delta))
+                                    }.onEnded { _ in onCommitEdit() })
+                                }
                             }
                             .frame(width: segW, height: 42).cornerRadius(6)
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selectedSegIdx == idx ? Color.yellow : Color.clear, lineWidth: 2.5))
-                            .onTapGesture { selectedSegIdx = idx; selectedSubID = nil; selectedAudioID = nil }
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSel ? Color.yellow : Color.clear, lineWidth: 2))
 
                             if idx < segments.count - 1 {
                                 Menu {

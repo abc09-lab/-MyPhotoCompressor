@@ -21,6 +21,7 @@ struct VideoClipSegment: Identifiable {
     let id = UUID()
     let asset: AVAsset
     let creationDate: Date?
+    var maxAssetDuration: Double = 60.0
     var trimStart: Double
     var trimEnd: Double
     var speed: Double = 1.0
@@ -108,13 +109,24 @@ enum CapCutProjectEngine {
             let sSec = CMTimeGetSeconds(cursor)
             cursor = CMTimeAdd(cursor, scaledDur)
             windows.append(SegmentWindow(seg: seg, trackID: targetV.trackID, startSec: sSec, endSec: CMTimeGetSeconds(cursor), isDissolveIn: overlap > 0))
-            if seg.transitionNext == .black { cursor = CMTimeAdd(cursor, CMTime(seconds: 0.35, preferredTimescale: 600)) }
+            let sSec = CMTimeGetSeconds(cursor)
+            cursor = CMTimeAdd(cursor, scaledDur)
+            let eSec = CMTimeGetSeconds(cursor)
+            windows.append(SegmentWindow(seg: seg, trackID: targetV.trackID, startSec: sSec, endSec: eSec, isDissolveIn: overlap > 0))
+            if seg.transitionNext == .black {
+                let blackRange = CMTimeRange(start: cursor, duration: CMTime(seconds: 0.35, preferredTimescale: 600))
+                for trk in aTracks { trackRamps[trk.trackID, default: []].append((blackRange, 0, 0)) }
+                cursor = CMTimeAdd(cursor, CMTime(seconds: 0.35, preferredTimescale: 600))
+            }
             totalEnd = max(totalEnd, cursor)
         }
 
         for aTrk in aTracks {
             let p = AVMutableAudioMixInputParameters(track: aTrk); p.setVolume(originalVol, at: .zero)
-            for (r, sVol, eVol) in trackRamps[aTrk.trackID] ?? [] { p.setVolumeRamp(fromStartVolume: sVol, toEndVolume: eVol, timeRange: r) }
+            for (r, sVol, eVol) in trackRamps[aTrk.trackID] ?? [] {
+                p.setVolumeRamp(fromStartVolume: sVol, toEndVolume: eVol, timeRange: r)
+                if eVol == 0 { p.setVolume(originalVol, at: CMTimeAdd(r.start, r.duration)) }
+            }
             audioParams.append(p)
         }
         for item in audioTracks {

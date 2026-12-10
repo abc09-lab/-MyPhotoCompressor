@@ -48,7 +48,7 @@ struct VideoClipSheet: View {
                 controlActionBar.padding(.horizontal, 14)
 
                 // 3. 多軌道時間軸（膠卷 + 可拖動綠字幕 + 可拖動橙音效）
-                CapCutTimelineView(segments: segments, subtitles: $subtitles, audioTracks: $audioTracks, totalDuration: totalDuration, currentTime: $currentTime, selectedSegIdx: $selectedSegIdx, selectedSubID: $selectedSubID, selectedAudioID: $selectedAudioID, zoomScale: $zoomScale, onSelectTransition: setTransition, onScrub: scrubTo, onCommitEdit: { recordHistory(); scheduleRebuild() })
+                CapCutTimelineView(segments: $segments, subtitles: $subtitles, audioTracks: $audioTracks, totalDuration: totalDuration, currentTime: $currentTime, selectedSegIdx: $selectedSegIdx, selectedSubID: $selectedSubID, selectedAudioID: $selectedAudioID, zoomScale: $zoomScale, onSelectTransition: setTransition, onScrub: scrubTo, onCommitEdit: { recordHistory(); scheduleRebuild() })
                     .padding(.horizontal, 12)
 
                 // 4. 情境參數編輯面板 + 底部圖示欄
@@ -228,7 +228,7 @@ struct VideoClipSheet: View {
             guard let av = await VideoEditorEngine.loadAVAsset(for: item.asset) else { continue }
             let dur = max(0.3, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
             let thumbs = await VideoEditorEngine.generateThumbnails(for: av, count: 6)
-            list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimStart: 0, trimEnd: dur, thumbnails: thumbs))
+list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimStart: 0, trimEnd: dur, thumbnails: thumbs, maxAssetDuration: dur))
         }
         await MainActor.run { segments = list; startTimeObserver(); scheduleRebuild() }
     }
