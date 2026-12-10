@@ -1,74 +1,83 @@
 import SwiftUI
 
-struct VideoTimelineView: View {
-    let thumbnails: [UIImage]
+struct CapCutTimelineView: View {
+    let segments: [VideoClipSegment]
+    let subtitles: [SubtitleOverlayItem]
     let totalDuration: Double
-    @Binding var startSec: Double
-    @Binding var endSec: Double
-    let cutMiddle: Bool
+    @Binding var currentTime: Double
+    @Binding var selectedSegIdx: Int
+    let onTapTransition: (Int) -> Void
     let onScrub: (Double) -> Void
 
+    private let pxPerSec: CGFloat = 46
+
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text(formatTime(startSec)).font(.caption2.monospacedDigit()).foregroundColor(.yellow)
-                Spacer()
-                Text(cutMiddle ? "剪走中間 \(formatTime(endSec - startSec))" : "保留長度 \(formatTime(endSec - startSec))")
-                    .font(.caption2.bold()).foregroundColor(.white.opacity(0.8))
-                Spacer()
-                Text(formatTime(endSec)).font(.caption2.monospacedDigit()).foregroundColor(.yellow)
-            }
+        GeometryReader { geo in
+            let halfW = geo.size.width / 2
+            ZStack {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        // 1. 多段影片膠卷軌道（中間可點擊切換片段、片與片之間有轉場掣）
+                        HStack(spacing: 4) {
+                            ForEach(Array(segments.enumerated()), id: \.element.id) { idx, seg in
+                                let segW = max(36, CGFloat(seg.duration) * pxPerSec)
+                                HStack(spacing: 0) {
+                                    if seg.thumbnails.isEmpty {
+                                        Color.gray.opacity(0.35)
+                                    } else {
+                                        ForEach(0..<seg.thumbnails.count, id: \.self) { i in
+                                            Image(uiImage: seg.thumbnails[i]).resizable().scaledToFill()
+                                                .frame(width: segW / CGFloat(seg.thumbnails.count), height: 48).clipped()
+                                        }
+                                    }
+                                }
+                                .frame(width: segW, height: 48).cornerRadius(8)
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selectedSegIdx == idx ? Color.white : Color.clear, lineWidth: 2.5))
+                                .onTapGesture { selectedSegIdx = idx }
 
-            GeometryReader { geo in
-                let w = max(1, geo.size.width)
-                let dur = max(0.2, totalDuration)
-                let startX = CGFloat(startSec / dur) * w
-                let endX = CGFloat(endSec / dur) * w
-
-                ZStack(alignment: .leading) {
-                    // 1. 膠卷縮圖底條
-                    HStack(spacing: 0) {
-                        if thumbnails.isEmpty {
-                            Color.gray.opacity(0.3)
-                        } else {
-                            ForEach(0..<thumbnails.count, id: \.self) { i in
-                                Image(uiImage: thumbnails[i]).resizable().scaledToFill().frame(width: w / CGFloat(thumbnails.count), height: 54).clipped()
+                                if idx < segments.count - 1 {
+                                    Button { onTapTransition(idx) } label: {
+                                        Text(seg.transitionNext == "無" ? "+" : seg.transitionNext)
+                                            .font(.system(size: 10, weight: .bold)).foregroundColor(.black)
+                                            .frame(width: 24, height: 24).background(Color.white).cornerRadius(6)
+                                    }
+                                }
                             }
                         }
-                    }.frame(height: 54).cornerRadius(8)
 
-                    // 2. 選區高亮框（保留=黃框；剪走中間=紅框）
-                    let boxColor: Color = cutMiddle ? .red : .yellow
-                    Rectangle().fill(cutMiddle ? Color.red.opacity(0.35) : Color.clear)
-                        .frame(width: max(12, endX - startX), height: 54)
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(boxColor, lineWidth: 3))
-                        .offset(x: startX)
-
-                    // 3. 左側拖拉手把
-                    trimHandle(color: boxColor).offset(x: max(0, startX - 10))
-                        .gesture(DragGesture().onChanged { val in
-                            let newS = Double(max(0, min(val.location.x, endX - 16)) / w) * dur
-                            startSec = newS; onScrub(newS)
-                        })
-
-                    // 4. 右側拖拉手把
-                    trimHandle(color: boxColor).offset(x: min(w - 20, endX - 10))
-                        .gesture(DragGesture().onChanged { val in
-                            let newE = Double(max(startX + 16, min(val.location.x, w)) / w) * dur
-                            endSec = newE; onScrub(newE)
-                        })
+                        // 2. 綠色字幕時間條（仿第 8 張參考圖）
+                        if !subtitles.isEmpty {
+                            ZStack(alignment: .leading) {
+                                ForEach(subtitles) { sub in
+                                    let w = max(30, CGFloat(sub.endSec - sub.startSec) * pxPerSec)
+                                    Text("T  \(sub.text)").font(.system(size: 10, weight: .bold)).foregroundColor(.white).lineLimit(1)
+                                        .padding(.horizontal, 6).frame(width: w, height: 22, alignment: .leading)
+                                        .background(Color.teal).cornerRadius(5)
+                                        .offset(x: CGFloat(sub.startSec) * pxPerSec)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, halfW)
+                    .background(GeometryReader { inner in
+                        Color.clear.preference(key: TimelineOffsetKey.self, value: inner.frame(in: .named("tlSpace")).minX)
+                    })
                 }
-            }.frame(height: 56)
+                .coordinateSpace(name: "tlSpace")
+                .onPreferenceChange(TimelineOffsetKey.self) { minX in
+                    let t = max(0, min(totalDuration, Double(-minX) / Double(pxPerSec)))
+                    if abs(t - currentTime) > 0.04 { currentTime = t; onScrub(t) }
+                }
+
+                // 3. 中央固定《剪影》白色時間指針
+                Rectangle().fill(Color.white).frame(width: 2.5, height: 84).shadow(color: .black, radius: 2)
+            }
         }
-        .padding(12).background(Color.white.opacity(0.08)).cornerRadius(14)
+        .frame(height: 92)
     }
+}
 
-    private func trimHandle(color: Color) -> some View {
-        RoundedRectangle(cornerRadius: 4).fill(color).frame(width: 20, height: 58)
-            .overlay(Image(systemName: "line.3.horizontal").font(.system(size: 10, weight: .bold)).foregroundColor(.black).rotationEffect(.degrees(90)))
-    }
-
-    private func formatTime(_ sec: Double) -> String {
-        String(format: "%02d:%04.1f", Int(sec) / 60, sec.truncatingRemainder(dividingBy: 60))
-    }
+private struct TimelineOffsetKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
 }
