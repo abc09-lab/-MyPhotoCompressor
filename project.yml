@@ -2,7 +2,7 @@ name: MyPhotoCompressor
 options:
   bundleIdPrefix: com.abc09
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
 packages:
   SWCompression:
     url: https://github.com/tsolomko/SWCompression.git
