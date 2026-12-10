@@ -76,7 +76,6 @@ enum VideoEffectsEngine {
         comp?.renderSize = targetSize
         return comp
     }
-}
     private static func applyFilter(_ img: CIImage, style: VideoFilterStyle) -> CIImage {
         switch style {
         case .none: return img
