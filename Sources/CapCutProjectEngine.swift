@@ -149,11 +149,11 @@ enum CapCutProjectEngine {
                 req.finish(with: black, context: ciCtx); return
             }
             // 2. 雙軌交疊區：同時合成前段淡出（prevWin）＋後段淡入（topWin）
-            let topSrc = req.sourceImage(byTrackID: topWin.trackID) ?? CIImage.empty()
+            let topSrc = req.sourceImage(byTrackID: topWin.trackID)
             var styled = processFrame(topSrc, win: topWin, baseW: baseW, baseH: baseH)
             if activeWins.count >= 2, let prevWin = activeWins.first, topWin.isDissolveIn {
                 let p = CGFloat(max(0, min(1, (t - topWin.startSec) / 0.5)))
-                let prevSrc = req.sourceImage(byTrackID: prevWin.trackID) ?? CIImage.empty()
+                let prevSrc = req.sourceImage(byTrackID: prevWin.trackID)
                 let prevStyled = processFrame(prevSrc, win: prevWin, baseW: baseW, baseH: baseH)
                 let fgAlpha = styled.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: p)])
                 styled = fgAlpha.composited(over: prevStyled)
@@ -167,7 +167,7 @@ enum CapCutProjectEngine {
                 }
             }
             if let split = splitCompareX, split > 0 && split < 1 {
-                let rawTop = (req.sourceImage(byTrackID: topWin.trackID)?.clampedToExtent()) ?? CIImage.empty()
+                let rawTop = req.sourceImage(byTrackID: topWin.trackID).clampedToExtent()
                 let cutX = baseW * split
                 styled = styled.cropped(to: CGRect(x: 0, y: 0, width: cutX, height: baseH)).composited(over: rawTop.cropped(to: CGRect(x: cutX, y: 0, width: baseW - cutX, height: baseH)))
             }
