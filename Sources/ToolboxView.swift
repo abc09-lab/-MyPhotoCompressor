@@ -50,7 +50,7 @@ struct ToolboxTabView: View {
                     }
                 }.padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .liquidAmbientBackground()
             .navigationTitle(isEN ? "Toolbox" : "瑞士軍刀工具箱")
             .sheet(item: $activeSheet) { tool in
                 switch tool {

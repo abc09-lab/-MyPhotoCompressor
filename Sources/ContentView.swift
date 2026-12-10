@@ -1,11 +1,9 @@
 import SwiftUI
 import Photos
-
 struct ContentView: View {
     @StateObject private var vm = AppViewModel()
     @AppStorage("appLanguage") private var appLang: AppLang = .zh
     @State private var selectedTab = 0
-
     @State private var searchText = ""
     @State private var mediaTypeFilter: MediaTypeFilter = .all
     @State private var sourceFilter: MediaItem.SourceCategory = .all
@@ -17,7 +15,6 @@ struct ContentView: View {
     @State private var showPickerSheet = false
     @State private var showGuideSheet = false
     @State private var showCompareSheet = false
-
     @State private var photoFormat: PhotoOutputFormat = .original
     @State private var photoQuality: Double = 0.75
     @State private var photoScale: Double = 1.0
@@ -26,10 +23,8 @@ struct ContentView: View {
     @State private var videoCodec: VideoCodecOption = .hevc
     @State private var targetMbps: Double = 0
     @State private var origActionMode: OriginalActionMode = .moveToFiles
-
     private var t: L10n { L10n(lang: appLang) }
     private var availableFormats: [String] { ["全部格式"] + Set(vm.allItems.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted() }
-
     private var filteredAndSortedItems: [MediaItem] {
         vm.allItems.filter { item in
             item.fileSize >= minSizeFilter.minBytes &&
@@ -44,7 +39,6 @@ struct ContentView: View {
                 : (sortOrder == .descending ? a.creationDate > b.creationDate : a.creationDate < b.creationDate)
         }
     }
-
     var body: some View {
         TabView(selection: $selectedTab) {
             compressTabView.tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }.tag(0)
@@ -71,13 +65,19 @@ struct ContentView: View {
                 if (status == .authorized || status == .limited) && vm.allItems.isEmpty { Task { @MainActor in vm.loadPhotoLibrary() } }
             }
         }
+        .alert(appLang == .en ? "Notice" : "處理提示", isPresented: Binding(
+            get: { vm.batchErrorMsg != nil },
+            set: { if !$0 { vm.batchErrorMsg = nil } }
+        )) {
+            Button(appLang == .en ? "OK" : "明白", role: .cancel) { vm.batchErrorMsg = nil }
+        } message: {
+            Text(vm.batchErrorMsg ?? "")
+        }
     }
-
     private func openBrowser() {
         if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
         showPickerSheet = true
     }
-
     private var compressTabView: some View {
         NavigationStack {
             ScrollView {
@@ -110,7 +110,6 @@ struct ContentView: View {
                     }
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 20, interactive: true)
-
                     // 2. 一鍵情境預設液態玻璃膠囊
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -119,7 +118,6 @@ struct ContentView: View {
                             presetChip(appLang == .en ? "🚀 Max Save" : "🚀 極限清位", color: .orange) { photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true }
                         }
                     }
-
                     // 3. 相片與影片微調液態玻璃卡片
                     VStack(alignment: .leading, spacing: 14) {
                         Text(t.sec2Title).font(.headline)
@@ -145,7 +143,7 @@ struct ContentView: View {
                     .liquidGlassCard(cornerRadius: 20, interactive: false)
                 }.padding(.horizontal).padding(.bottom, 110)
             }
-            .background(Color(.systemGroupedBackground))
+            .liquidAmbientBackground()
             .navigationTitle(t.appTitle)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -160,7 +158,6 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) { bottomActionBar }
         }
     }
-
     private func presetChip(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 8)
@@ -168,18 +165,29 @@ struct ContentView: View {
                 .liquidGlassCapsule(interactive: true)
         }.buttonStyle(LiquidSpringButtonStyle())
     }
-
     private var isDestructiveMode: Bool {
         origActionMode.rawValue.contains("刪") || origActionMode.rawValue.lowercased().contains("delete")
     }
-
     private var bottomActionBar: some View {
         VStack(spacing: 6) {
-            if !vm.progressText.isEmpty || vm.savedBytes > 0 {
-                HStack {
+            if !vm.progressText.isEmpty || vm.savedBytes > 0 || vm.isProcessing {
+                HStack(spacing: 8) {
                     Text(vm.progressText).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                     Spacer()
-                    if vm.savedBytes > 0 {
+                    if vm.isProcessing {
+                        Button {
+                            vm.cancelBatchProcessing()
+                        } label: {
+                            Label(appLang == .en ? "Stop" : "停止", systemImage: "stop.circle.fill")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.red.opacity(0.16))
+                                .foregroundColor(.red)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(LiquidSpringButtonStyle())
+                    } else if vm.savedBytes > 0 {
                         Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file)))
                             .font(.caption2.bold()).foregroundColor(.green)
                     }
@@ -212,7 +220,6 @@ struct ContentView: View {
         .liquidGlassCard(cornerRadius: 22, interactive: true)
         .padding(.horizontal, 12).padding(.bottom, 4)
     }
-
     private func runCompression() {
         vm.startBatchCompression(
             photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale,
@@ -221,4 +228,3 @@ struct ContentView: View {
         )
     }
 }
-

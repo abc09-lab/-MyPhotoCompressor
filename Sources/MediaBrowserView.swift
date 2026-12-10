@@ -1,6 +1,5 @@
 import SwiftUI
 import Photos
-
 struct MediaBrowserSheet: View {
     @Environment(\.dismiss) var dismiss
     @Binding var selectedIDs: Set<String>
@@ -13,20 +12,16 @@ struct MediaBrowserSheet: View {
     @Binding var minSizeFilter: MinSizeFilter
     @Binding var sortField: SortField
     @Binding var sortOrder: SortOrder
-
     let albums: [AlbumOption]
     let availableFormats: [String]
     let filteredItems: [MediaItem]
     let onReload: () -> Void
-
     @State private var previewTarget: MediaItem?
     @State private var isDragSelectMode = false
     @State private var itemFrames: [String: CGRect] = [:]
     @State private var gridHeight: CGFloat = 600
     @StateObject private var dragCtrl = DragScrollController()
-
     private let columns = [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
-
     var body: some View {
         NavigationView {
             VStack(spacing: 0) {
@@ -38,7 +33,6 @@ struct MediaBrowserSheet: View {
                         Toggle(isOn: $isDragSelectMode) { Label("滑動多選", systemImage: "hand.draw").font(.caption).bold() }
                             .toggleStyle(.button).tint(.orange)
                     }
-
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             Menu {
@@ -74,7 +68,6 @@ struct MediaBrowserSheet: View {
                             }
                         }
                     }
-
                     HStack {
                         Text("符合：\(filteredItems.count)（已選 \(selectedIDs.count)）").font(.caption).foregroundColor(.secondary)
                         Spacer()
@@ -85,8 +78,11 @@ struct MediaBrowserSheet: View {
                                 .font(.caption).bold().foregroundColor(.red).padding(.leading, 6)
                         }
                     }
-                }.padding(.horizontal).padding(.vertical, 6).background(Color(.systemGroupedBackground))
-
+                }
+                .padding(10)
+                .liquidGlassCard(cornerRadius: 18, interactive: true)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
                 if isLoading {
                     Spacer(); ProgressView("正在掃描相簿與分類..."); Spacer()
                 } else {
@@ -129,7 +125,6 @@ struct MediaBrowserSheet: View {
             }
         }
     }
-
     private func handleAutoScroll(dir: Int, proxy: ScrollViewProxy) {
         guard let loc = dragCtrl.lastDragLocation, let curID = itemFrames.first(where: { $0.value.contains(loc) })?.key,
               let curIdx = filteredItems.firstIndex(where: { $0.id == curID }) else { return }
@@ -137,14 +132,12 @@ struct MediaBrowserSheet: View {
         withAnimation(.linear(duration: 0.12)) { proxy.scrollTo(filteredItems[targetIdx].id, anchor: dir > 0 ? .bottom : .top) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { dragCtrl.updateSelection(at: loc, frames: itemFrames, items: filteredItems, selectedIDs: &selectedIDs) }
     }
-
     private func deleteAssets(items: [MediaItem]) {
         PHPhotoLibrary.shared().performChanges({ PHAssetChangeRequest.deleteAssets(items.map { $0.asset } as NSFastEnumeration) }) { ok, _ in
             if ok { DispatchQueue.main.async { items.forEach { selectedIDs.remove($0.id) }; onReload() } }
         }
     }
 }
-
 struct CellFrameKey: PreferenceKey {
     static let defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }

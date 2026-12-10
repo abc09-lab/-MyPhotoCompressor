@@ -1,5 +1,4 @@
 import SwiftUI
-
 struct CapCutTimelineView: View {
     @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
@@ -14,7 +13,6 @@ struct CapCutTimelineView: View {
     let onScrub: (Double) -> Void
     let onCommitEditLive: () -> Void
     let onCommitEditEnd: () -> Void
-
     @State private var scrollOffsetX: CGFloat = 0
     @State private var showDragTimeTip: Bool = false
     @State private var dragTipSec: Double = 0
@@ -22,18 +20,15 @@ struct CapCutTimelineView: View {
     @State private var dragInitialDouble: Double?
     @State private var showGuideLine: Bool = false
     @State private var guideLineX: CGFloat = 0
-
     private var pxPerSec: CGFloat { 42 * zoomScale }
     private let snapThresholdSec: Double = 0.12
     private let autoScrollEdge: CGFloat = 60
     private let autoScrollSpeed: CGFloat = 2.5
-
     var body: some View {
         let dur = max(0.2, totalDuration)
         let contentW = max(320, CGFloat(dur) * pxPerSec + 40)
         let playheadX = CGFloat(min(1, max(0, currentTime / dur))) * (contentW - 40)
         let tickStep = dur > 120 ? 10 : (dur > 40 ? 5 : 2)
-
         ScrollView(.horizontal, showsIndicators: true) {
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -138,9 +133,10 @@ struct CapCutTimelineView: View {
                         }
                         .onEnded { _ in showDragTimeTip=false; showGuideLine=false })
                 if showDragTimeTip {
-                    Text(dragTipSec.fmtTimeString()).font(.caption.monospacedDigit()).padding(4)
-                        .background(Color.black.opacity(0.7)).foregroundColor(.white).cornerRadius(4)
-                        .offset(x:playheadX,y:-28)
+                    Text(dragTipSec.fmtTimeString()).font(.caption.bold().monospacedDigit())
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .foregroundColor(.white).liquidGlassCapsule(interactive: false)
+                        .offset(x: playheadX, y: -32)
                 }
             }.frame(width:contentW,alignment:.leading).contentShape(Rectangle())
                 .onTapGesture { loc in
@@ -152,7 +148,6 @@ struct CapCutTimelineView: View {
                 .onChanged{ val in zoomScale = max(0.5, min(3.0, baseZoom*val)) }
                 .onEnded{ _ in baseZoom = zoomScale })
     }
-
     private func subtitleTrackRow(dur:Double) -> some View {
         ZStack(alignment:.leading) {
             Color.white.opacity(0.04).frame(height:24).cornerRadius(4)
@@ -208,7 +203,6 @@ struct CapCutTimelineView: View {
             }
         }
     }
-
     private func audioTrackRow(dur:Double) -> some View {
         ZStack(alignment:.leading) {
             Color.white.opacity(0.04).frame(height:24).cornerRadius(4)

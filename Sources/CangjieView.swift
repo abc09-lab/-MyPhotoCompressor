@@ -1,9 +1,7 @@
 import SwiftUI
-
 struct CangjieSheet: View {
     @Environment(\.dismiss) var dismiss
     let isEN: Bool
-
     @State private var queryText = "適香港人"
     @State private var selectedIdx = 0
     @State private var showCheatSheet = false
@@ -11,7 +9,6 @@ struct CangjieSheet: View {
     @State private var quizInput = ""
     @State private var quizFeedback = ""
     @State private var score = 0
-
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -26,8 +23,7 @@ struct CangjieSheet: View {
                                 Button { queryText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
                             }
                         }
-                        .padding(12).background(Color(.secondarySystemGroupedBackground)).cornerRadius(12)
-
+                        .padding(12).liquidGlassCard(cornerRadius: 14, interactive: true)
                         let results = CangjieEngine.lookup(text: queryText)
                         if !results.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -45,12 +41,11 @@ struct CangjieSheet: View {
                             hkcardsDiagramCard(entry: current)
                         }
                     }
-
                     // 2. 打字測驗區
                     quizCardSection
                 }.padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .liquidAmbientBackground()
             .navigationTitle(isEN ? "Cangjie Guide" : "倉頡．速成拆碼圖解")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -62,7 +57,6 @@ struct CangjieSheet: View {
             .sheet(isPresented: $showCheatSheet) { CangjieCheatSheetView() }
         }
     }
-
     private func hkcardsDiagramCard(entry: CangjieEntry) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
@@ -75,10 +69,8 @@ struct CangjieSheet: View {
                     Text(entry.structureType).font(.caption).foregroundColor(.secondary)
                 }
             }
-
             Divider()
             Text("逐步取碼與部位提示（橙框＝速成必取碼）").font(.caption.bold()).foregroundColor(.secondary)
-
             ForEach(entry.steps) { step in
                 HStack(spacing: 12) {
                     Text("\(step.index)").font(.caption.bold()).foregroundColor(.white)
@@ -96,9 +88,8 @@ struct CangjieSheet: View {
                 .cornerRadius(10)
             }
         }
-        .padding(16).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+        .padding(16).liquidGlassCard(cornerRadius: 20, interactive: false)
     }
-
     private var quizCardSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -120,10 +111,9 @@ struct CangjieSheet: View {
             }
             if !quizFeedback.isEmpty { Text(quizFeedback).font(.caption).foregroundColor(.green) }
         }
-        .padding(16).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+        .padding(16).liquidGlassCard(cornerRadius: 20, interactive: false)
     }
 }
-
 struct CangjieCheatSheetView: View {
     @Environment(\.dismiss) var dismiss
     private let keys = Array("ABCDEFGHIJKLMNOPQRSTUVWYZ")
@@ -141,11 +131,11 @@ struct CangjieCheatSheetView: View {
                                 Text(CangjieEngine.radicalHints[k] ?? "").font(.caption2).foregroundColor(.secondary).lineLimit(1)
                             }
                             Spacer()
-                        }.padding(10).background(Color(.secondarySystemGroupedBackground)).cornerRadius(12)
+                        }.padding(10).liquidGlassCard(cornerRadius: 14, interactive: false)
                     }
                 }.padding()
             }
-            .background(Color(.systemGroupedBackground))
+            .liquidAmbientBackground()
             .navigationTitle("倉頡字母與輔助字形貓紙")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("完成") { dismiss() } }

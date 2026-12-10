@@ -9,16 +9,18 @@ class AppViewModel: ObservableObject {
     @Published var selectedIDs: Set<String> = []
     @Published var isLoadingLibrary = false
     @Published var isCalculatingSizes = false
-
     @Published var isProcessing = false
     @Published var progressText = "點擊上方按鈕開啟高級篩選相簿"
     @Published var savedBytes: Int64 = 0
     @Published var processedCount = 0
+    @Published var batchErrorMsg: String?
+
+    private var loadTask: Task<Void, Never>?
+    private var batchTask: Task<Void, Never>?
 
     var selectedItemsList: [MediaItem] { allItems.filter { selectedIDs.contains($0.id) } }
     var selectedTotalSize: Int64 { selectedItemsList.reduce(0) { $0 + $1.fileSize } }
     var selectedLivePhotoCount: Int { selectedItemsList.filter { $0.isLivePhoto }.count }
-
     var selectedFormatBadge: String {
         let exts = Set(selectedItemsList.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted()
         if exts.isEmpty { return "未選取" }
@@ -26,59 +28,169 @@ class AppViewModel: ObservableObject {
     }
 
     func loadPhotoLibrary(force: Bool = false) {
-        if isLoadingLibrary || (!force && !allItems.isEmpty) { return }
-        isLoadingLibrary = true; isCalculatingSizes = true
-        DispatchQueue.global(qos: .userInitiated).async {
-            let loadedAlbums = PhotoScanner.fetchAlbums()
-            let fastList = PhotoScanner.buildFastItems(albums: loadedAlbums)
-            DispatchQueue.main.async { self.albums = loadedAlbums; self.allItems = fastList; self.isLoadingLibrary = false }
-            var updatedList = fastList
-            for i in 0..<updatedList.count {
-                autoreleasepool {
-                    if let r = PHAssetResource.assetResources(for: updatedList[i].asset).first, let sz = r.value(forKey: "fileSize") as? Int64 {
-                        let old = updatedList[i]
-                        updatedList[i] = MediaItem(id: old.id, asset: old.asset, filename: old.filename, fileSize: sz, creationDate: old.creationDate, isVideo: old.isVideo, isLivePhoto: old.isLivePhoto, formatExtension: old.formatExtension, sourceCategory: old.sourceCategory)
-                    }
-                }
-                if (i + 1) % 400 == 0 || i == updatedList.count - 1 {
-                    let snapshot = updatedList
-                    DispatchQueue.main.async { self.allItems = snapshot }
-                }
-            }
-            DispatchQueue.main.async { self.isCalculatingSizes = false }
+        guard !isLoadingLibrary, (force || allItems.isEmpty) else { return }
+        batchErrorMsg = nil
+        loadTask?.cancel()
+        loadTask = Task {
+            await self.doLoadPhotoLibrary()
         }
     }
 
-    func startBatchCompression(photoFormat: PhotoOutputFormat, photoQuality: Double, photoScale: Double, convertLiveToStatic: Bool, videoRes: VideoResolutionOption, videoCodec: VideoCodecOption, targetMbps: Double, origMode: OriginalActionMode) {
-        isProcessing = true; processedCount = 0; savedBytes = 0
-        let targets = selectedItemsList
-        Task {
-            var toRemoveFromPhotos: [PHAsset] = []
-            for (i, item) in targets.enumerated() {
-                if item.isLivePhoto && !convertLiveToStatic { continue }
-                progressText = "處理中 (\(i + 1)/\(targets.count))：\(item.filename)"
+    private func doLoadPhotoLibrary() async {
+        isLoadingLibrary = true
+        isCalculatingSizes = true
+        defer {
+            isLoadingLibrary = false
+            isCalculatingSizes = false
+        }
 
-                let saved = item.isVideo
-                    ? await CompressionEngine.processVideo(asset: item.asset, originalSize: item.fileSize, resolution: videoRes, codec: videoCodec, targetMbps: targetMbps)
-                    : await CompressionEngine.processPhoto(asset: item.asset, originalExt: item.formatExtension, format: photoFormat, quality: photoQuality, scale: photoScale)
+        // 放去背景執行緒掃描相簿，完全唔會卡住主執行緒 UI
+        let initialData = await Task.detached(priority: .userInitiated) { () -> ([AlbumOption], [MediaItem]) in
+            let loadedAlbums = PhotoScanner.fetchAlbums()
+            let fastList = PhotoScanner.buildFastItems(albums: loadedAlbums)
+            return (loadedAlbums, fastList)
+        }.value
 
-                if let s = saved {
-                    if origMode == .moveToFiles {
-                        let exported = await FilesExportHelper.exportOriginalToFilesApp(asset: item.asset)
-                        if exported { toRemoveFromPhotos.append(item.asset) }
-                    } else if origMode == .deleteDirect {
-                        toRemoveFromPhotos.append(item.asset)
+        guard !Task.isCancelled else { return }
+        self.albums = initialData.0
+        self.allItems = initialData.1
+        self.isLoadingLibrary = false
+
+        var workingList = initialData.1
+        let total = workingList.count
+        let batchStep = 500
+
+        // 分批喺背景計算檔案大小，每 500 項先更新一次主畫面
+        for startIdx in stride(from: 0, to: total, by: batchStep) {
+            if Task.isCancelled { return }
+            let endIdx = min(startIdx + batchStep, total)
+            let slice = Array(workingList[startIdx..<endIdx])
+
+            let updatedSlice = await Task.detached(priority: .utility) { () -> [MediaItem] in
+                var resSlice = slice
+                for i in resSlice.indices {
+                    autoreleasepool {
+                        if let r = PHAssetResource.assetResources(for: resSlice[i].asset).first,
+                           let sz = r.value(forKey: "fileSize") as? Int64 {
+                            let old = resSlice[i]
+                            resSlice[i] = MediaItem(
+                                id: old.id,
+                                asset: old.asset,
+                                filename: old.filename,
+                                fileSize: sz,
+                                creationDate: old.creationDate,
+                                isVideo: old.isVideo,
+                                isLivePhoto: old.isLivePhoto,
+                                formatExtension: old.formatExtension,
+                                sourceCategory: old.sourceCategory
+                            )
+                        }
                     }
-                    savedBytes += s; processedCount += 1
                 }
+                return resSlice
+            }.value
+
+            workingList.replaceSubrange(startIdx..<endIdx, with: updatedSlice)
+            self.allItems = workingList
+        }
+    }
+
+    func cancelBatchProcessing() {
+        batchTask?.cancel()
+        batchTask = nil
+        isProcessing = false
+        progressText = "已手動取消處理"
+    }
+
+    func startBatchCompression(
+        photoFormat: PhotoOutputFormat,
+        photoQuality: Double,
+        photoScale: Double,
+        convertLiveToStatic: Bool,
+        videoRes: VideoResolutionOption,
+        videoCodec: VideoCodecOption,
+        targetMbps: Double,
+        origMode: OriginalActionMode
+    ) {
+        guard !isProcessing else { return }
+        batchErrorMsg = nil
+        isProcessing = true
+        processedCount = 0
+        savedBytes = 0
+        progressText = "準備開始批次處理…"
+
+        let targets = selectedItemsList
+
+        batchTask = Task { [weak self] in
+            guard let self = self else { return }
+            defer {
+                if !Task.isCancelled {
+                    self.isProcessing = false
+                }
+                self.batchTask = nil
             }
-            if !toRemoveFromPhotos.isEmpty {
-                try? await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.deleteAssets(toRemoveFromPhotos as NSFastEnumeration) }
+            do {
+                var toRemoveFromPhotos: [PHAsset] = []
+                for (i, item) in targets.enumerated() {
+                    try Task.checkCancellation()
+
+                    if item.isLivePhoto && !convertLiveToStatic {
+                        continue
+                    }
+                    progressText = "處理中 (\(i + 1)/\(targets.count))：\(item.filename)"
+
+                    let saved: Int64?
+                    if item.isVideo {
+                        saved = await CompressionEngine.processVideo(
+                            asset: item.asset,
+                            originalSize: item.fileSize,
+                            resolution: videoRes,
+                            codec: videoCodec,
+                            targetMbps: targetMbps
+                        )
+                    } else {
+                        saved = await CompressionEngine.processPhoto(
+                            asset: item.asset,
+                            originalExt: item.formatExtension,
+                            format: photoFormat,
+                            quality: photoQuality,
+                            scale: photoScale
+                        )
+                    }
+
+                    if let s = saved {
+                        if origMode == .moveToFiles {
+                            let exported = await FilesExportHelper.exportOriginalToFilesApp(asset: item.asset)
+                            if exported {
+                                toRemoveFromPhotos.append(item.asset)
+                            }
+                        } else if origMode == .deleteDirect {
+                            toRemoveFromPhotos.append(item.asset)
+                        }
+                        savedBytes += s
+                        processedCount += 1
+                    }
+                }
+
+                try Task.checkCancellation()
+
+                if !toRemoveFromPhotos.isEmpty {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetChangeRequest.deleteAssets(toRemoveFromPhotos as NSFastEnumeration)
+                    }
+                }
+
+                let suffix = origMode == .moveToFiles ? "（原檔已搬至「檔案」App ➔ Originals_Backup）" : ""
+                progressText = "完成！成功處理 \(processedCount) 個項目\(suffix)"
+                selectedIDs.removeAll()
+                loadPhotoLibrary(force: true)
+
+            } catch is CancellationError {
+                progressText = "批次處理已取消"
+            } catch {
+                batchErrorMsg = "處理發生錯誤：\(error.localizedDescription)"
+                progressText = "處理異常終止"
             }
-            let suffix = origMode == .moveToFiles ? "（原檔已搬至「檔案」App ➔ Originals_Backup）" : ""
-            progressText = "完成！成功處理 \(processedCount) 個項目\(suffix)"
-            selectedIDs.removeAll(); isProcessing = false
-            loadPhotoLibrary(force: true)
         }
     }
 }
