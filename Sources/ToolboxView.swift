@@ -5,6 +5,7 @@ struct ToolboxTabView: View {
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
     let onOpenBrowser: () -> Void
+    var onJumpToCompress: ((String) -> Void)? = nil
     @State private var activeSheet: ActiveTool?
 
     enum ActiveTool: Identifiable {
@@ -31,8 +32,9 @@ struct ToolboxTabView: View {
                             Spacer()
                             Image(systemName: "chevron.right").foregroundColor(.secondary)
                         }
-                        .padding().background(Color(.secondarySystemGroupedBackground)).cornerRadius(16)
-                    }.buttonStyle(.plain)
+                        .padding()
+                        .liquidGlassCard(cornerRadius: 18, interactive: true)
+                    }.buttonStyle(LiquidSpringButtonStyle())
 
                     LazyVGrid(columns: cols, spacing: 12) {
                         ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: photos.isEmpty) { activeSheet = .collage }
@@ -53,7 +55,11 @@ struct ToolboxTabView: View {
             .sheet(item: $activeSheet) { tool in
                 switch tool {
                 case .collage: CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
-                case .videoClip: VideoClipSheet(selectedVideos: videos, isEN: isEN)
+                case .videoClip:
+                    VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in
+                        activeSheet = nil
+                        onJumpToCompress?(newLocalId)
+                    }
                 case .cangjie: CangjieSheet(isEN: isEN)
                 case .notes: CodeNotesSheet(isEN: isEN)
                 case .audio: AudioExtractSheet(video: videos.first, isEN: isEN)
@@ -64,21 +70,24 @@ struct ToolboxTabView: View {
         }
     }
 }
+
 struct ToolCard: View {
     let title: String, icon: String, colors: [Color], disabled: Bool, action: () -> Void
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: icon).font(.title2.bold()).foregroundColor(.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 42, height: 42)
                     .background(LinearGradient(colors: disabled ? [.gray] : colors, startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .cornerRadius(10)
+                    .cornerRadius(12)
                 Text(title).font(.subheadline.bold()).foregroundColor(disabled ? .secondary : .primary)
             }
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground)).cornerRadius(16)
-            .opacity(disabled ? 0.6 : 1)
-        }.buttonStyle(.plain).disabled(disabled)
+            .liquidGlassCard(cornerRadius: 18, interactive: !disabled)
+            .opacity(disabled ? 0.55 : 1)
+        }
+        .buttonStyle(LiquidSpringButtonStyle())
+        .disabled(disabled)
     }
 }
 
@@ -87,12 +96,15 @@ struct ToolRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).foregroundColor(color).frame(width: 34, height: 34).background(color.opacity(0.15)).cornerRadius(8)
+                Image(systemName: icon).foregroundColor(color).frame(width: 34, height: 34).background(color.opacity(0.15)).cornerRadius(10)
                 Text(title).font(.subheadline.bold()).foregroundColor(.primary)
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
-            }.padding(12).background(Color(.secondarySystemGroupedBackground)).cornerRadius(14)
-        }.buttonStyle(.plain)
+            }
+            .padding(12)
+            .liquidGlassCard(cornerRadius: 16, interactive: true)
+        }
+        .buttonStyle(LiquidSpringButtonStyle())
     }
 }
 
@@ -129,7 +141,7 @@ struct OCRScannerSheet: View {
     var body: some View {
         NavigationStack {
             VStack {
-                TextEditor(text: $text).padding(8).background(Color(.secondarySystemGroupedBackground)).cornerRadius(12).padding()
+                TextEditor(text: $text).padding(8).liquidGlassCard(cornerRadius: 14, interactive: false).padding()
                 Button(isEN ? "Copy Text" : "一鍵複製文字") { UIPasteboard.general.string = text }.buttonStyle(.borderedProminent).padding(.bottom)
             }.navigationTitle(isEN ? "Offline OCR" : "離線掃字")
             .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }

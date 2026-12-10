@@ -4,6 +4,7 @@ import Photos
 struct ContentView: View {
     @StateObject private var vm = AppViewModel()
     @AppStorage("appLanguage") private var appLang: AppLang = .zh
+    @State private var selectedTab = 0
 
     @State private var searchText = ""
     @State private var mediaTypeFilter: MediaTypeFilter = .all
@@ -45,10 +46,16 @@ struct ContentView: View {
     }
 
     var body: some View {
-        TabView {
-            compressTabView.tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }
-            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en).tabItem { Label(appLang == .en ? "Archive" : "解壓打包", systemImage: "doc.zipper") }
-            ToolboxTabView(vm: vm, isEN: appLang == .en, onOpenBrowser: openBrowser).tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }
+        TabView(selection: $selectedTab) {
+            compressTabView.tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }.tag(0)
+            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en).tabItem { Label(appLang == .en ? "Archive" : "解壓打包", systemImage: "doc.zipper") }.tag(1)
+            ToolboxTabView(vm: vm, isEN: appLang == .en, onOpenBrowser: openBrowser) { newAssetId in
+                selectedTab = 0
+                vm.loadPhotoLibrary(force: true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    vm.selectedIDs = [newAssetId]
+                }
+            }.tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }.tag(2)
         }
         .sheet(isPresented: $showPickerSheet) {
             MediaBrowserSheet(selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText, mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum, formatFilter: $formatFilter, minSizeFilter: $minSizeFilter, sortField: $sortField, sortOrder: $sortOrder, albums: vm.albums, availableFormats: availableFormats, filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) })
@@ -75,7 +82,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // 1. 頂部英雄狀態卡
+                    // 1. 頂部液態玻璃狀態卡
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
@@ -85,8 +92,8 @@ struct ContentView: View {
                             }
                             Spacer()
                             Button(action: openBrowser) {
-                                Image(systemName: "plus.circle.fill").font(.system(size: 32)).foregroundColor(.accentColor)
-                            }
+                                Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundColor(.accentColor)
+                            }.buttonStyle(LiquidSpringButtonStyle())
                         }
                         if !vm.selectedIDs.isEmpty {
                             HStack(spacing: 8) {
@@ -94,16 +101,17 @@ struct ContentView: View {
                                 if vm.selectedItemsList.contains(where: { !$0.isVideo }) {
                                     Button { showCompareSheet = true } label: {
                                         Label(appLang == .en ? "Compare" : "畫質對比", systemImage: "rectangle.split.2x1").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4).background(Color.purple.opacity(0.15)).foregroundColor(.purple).cornerRadius(6)
-                                    }
+                                    }.buttonStyle(LiquidSpringButtonStyle())
                                 }
                                 Spacer()
                                 Button(t.clearSelection, role: .destructive) { vm.selectedIDs.removeAll() }.font(.caption.bold())
                             }
                         }
                     }
-                    .padding(16).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
+                    .padding(16)
+                    .liquidGlassCard(cornerRadius: 20, interactive: true)
 
-                    // 2. 一鍵情境預設膠囊 (Presets)
+                    // 2. 一鍵情境預設液態玻璃膠囊
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             presetChip(appLang == .en ? "💎 Light (85%)" : "💎 無感微壓", color: .blue) { photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0 }
@@ -112,7 +120,7 @@ struct ContentView: View {
                         }
                     }
 
-                    // 3. 相片與影片微調卡片
+                    // 3. 相片與影片微調液態玻璃卡片
                     VStack(alignment: .leading, spacing: 14) {
                         Text(t.sec2Title).font(.headline)
                         Picker(t.outputFormat, selection: $photoFormat) { ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
@@ -133,14 +141,21 @@ struct ContentView: View {
                         Divider()
                         Picker(appLang == .en ? "Original Action" : "原檔處理", selection: $origActionMode) { ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                     }
-                    .padding(16).background(Color(.secondarySystemGroupedBackground)).cornerRadius(18)
-                }.padding(.horizontal).padding(.bottom, 100)
+                    .padding(16)
+                    .liquidGlassCard(cornerRadius: 20, interactive: false)
+                }.padding(.horizontal).padding(.bottom, 110)
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(t.appTitle)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button { appLang = (appLang == .zh ? .en : .zh) } label: { Label(appLang == .zh ? "EN" : "繁中", systemImage: "globe").font(.caption.bold()) } }
-                ToolbarItem(placement: .topBarTrailing) { Button { showGuideSheet = true } label: { Image(systemName: "questionmark.circle") } }
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { appLang = (appLang == .zh ? .en : .zh) } label: {
+                        Label(appLang == .zh ? "EN" : "繁中", systemImage: "globe").font(.caption.bold())
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showGuideSheet = true } label: { Image(systemName: "questionmark.circle") }
+                }
             }
             .safeAreaInset(edge: .bottom) { bottomActionBar }
         }
@@ -148,8 +163,14 @@ struct ContentView: View {
 
     private func presetChip(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 8).background(color.opacity(0.15)).foregroundColor(color).clipShape(Capsule())
-        }.buttonStyle(.plain)
+            Text(title).font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 8)
+                .foregroundColor(color)
+                .liquidGlassCapsule(interactive: true)
+        }.buttonStyle(LiquidSpringButtonStyle())
+    }
+
+    private var isDestructiveMode: Bool {
+        origActionMode.rawValue.contains("刪") || origActionMode.rawValue.lowercased().contains("delete")
     }
 
     private var bottomActionBar: some View {
@@ -158,38 +179,46 @@ struct ContentView: View {
                 HStack {
                     Text(vm.progressText).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                     Spacer()
-                    if vm.savedBytes > 0 { Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file))).font(.caption2.bold()).foregroundColor(.green) }
+                    if vm.savedBytes > 0 {
+                        Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file)))
+                            .font(.caption2.bold()).foregroundColor(.green)
+                    }
                 }
             }
-            Button {
-                vm.startBatchCompression(photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale, convertLiveToStatic: convertLiveToStatic, videoRes: videoResolution, videoCodec: videoCodec, targetMbps: targetMbps, origMode: origActionMode)
-            } label: {
-                HStack {
-                    if vm.isProcessing { ProgressView().tint(.white).padding(.trailing, 6) }
-                    Text(vm.isProcessing ? t.processingBtn : t.startBtn(vm.selectedIDs.count)).font(.headline)
+
+            if isDestructiveMode && !vm.selectedIDs.isEmpty && !vm.isProcessing {
+                LiquidSlideToConfirm(
+                    title: appLang == .en ? "Slide to Compress & Delete" : "向右滑動壓縮並刪除原片",
+                    icon: "trash.fill",
+                    accentColor: .red
+                ) {
+                    runCompression()
                 }
-                .frame(maxWidth: .infinity).padding(.vertical, 14)
-                .background(vm.selectedIDs.isEmpty ? Color.gray.opacity(0.4) : Color.accentColor)
-                .foregroundColor(.white).cornerRadius(14)
-            }.disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
+            } else {
+                Button(action: runCompression) {
+                    HStack {
+                        if vm.isProcessing { ProgressView().tint(.white).padding(.trailing, 6) }
+                        Text(vm.isProcessing ? t.processingBtn : t.startBtn(vm.selectedIDs.count)).font(.headline)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(vm.selectedIDs.isEmpty ? Color.gray.opacity(0.4) : Color.accentColor)
+                    .foregroundColor(.white).cornerRadius(14)
+                }
+                .buttonStyle(LiquidSpringButtonStyle())
+                .disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
+            }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .adaptiveLiquidGlass()
+        .liquidGlassCard(cornerRadius: 22, interactive: true)
         .padding(.horizontal, 12).padding(.bottom, 4)
+    }
+
+    private func runCompression() {
+        vm.startBatchCompression(
+            photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale,
+            convertLiveToStatic: convertLiveToStatic, videoRes: videoResolution,
+            videoCodec: videoCodec, targetMbps: targetMbps, origMode: origActionMode
+        )
     }
 }
 
-extension View {
-    @ViewBuilder
-    func adaptiveLiquidGlass() -> some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(), in: .rect(cornerRadius: 20))
-        } else {
-            self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        }
-        #else
-        self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-        #endif
-    }
-}
