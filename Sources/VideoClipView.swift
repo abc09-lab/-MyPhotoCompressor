@@ -30,7 +30,7 @@ struct VideoClipSheet: View {
     @State private var isExporting = false
     @State private var statusMsg = ""
     @FocusState private var isInputFocused: Bool
-    private var totalDuration: Double { max(0.2, segments.reduce(0) { $0 + $1.duration + ($1.transitionNext == .black ? 0.35 : 0) }) }
+    @State private var totalDuration: Double = 0.2
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
@@ -197,10 +197,13 @@ struct VideoClipSheet: View {
             guard !Task.isCancelled, let built = await CapCutProjectEngine.buildComposition(segments: segments, muteOriginal: muteOriginal, originalVol: originalVol, audioTracks: audioTracks) else { return }
             let vComp = await CapCutProjectEngine.buildUnifiedVideoComposition(for: built.0, windows: built.2, ratio: ratio, blurBg: blurBg, subtitles: subtitles, splitCompareX: splitFilterRatio)
             guard !Task.isCancelled else { return }
+            let realDur = max(0.2, CMTimeGetSeconds(built.0.duration))
             let item = AVPlayerItem(asset: built.0); item.videoComposition = vComp; item.audioMix = built.1
             await MainActor.run {
+                totalDuration = realDur
+                currentTime = min(currentTime, realDur)
                 player.replaceCurrentItem(with: item)
-                player.seek(to: CMTime(seconds: targetSec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                player.seek(to: CMTime(seconds: min(targetSec, realDur), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
                 if wasPlaying { player.play() }
             }
         }
