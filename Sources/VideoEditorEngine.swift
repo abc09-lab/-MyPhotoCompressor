@@ -1,74 +1,65 @@
 import Foundation
 import Photos
 import AVFoundation
+import UIKit
 
 enum VideoEditorEngine {
-    static func trimAndSpeedVideo(asset: PHAsset, startSec: Double, endSec: Double, speed: Double) async -> Bool {
-        let avAsset: AVAsset? = await withCheckedContinuation { cont in
+    static func loadAVAsset(for asset: PHAsset) async -> AVAsset? {
+        await withCheckedContinuation { cont in
             let opts = PHVideoRequestOptions(); opts.isNetworkAccessAllowed = true
             PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
         }
-        guard let src = avAsset, let duration = try? await src.load(.duration) else { return false }
-        let totalSecs = CMTimeGetSeconds(duration)
-        let sTime = CMTime(seconds: max(0, min(startSec, totalSecs - 0.5)), preferredTimescale: 600)
-        let eTime = CMTime(seconds: max(CMTimeGetSeconds(sTime) + 0.5, min(endSec, totalSecs)), preferredTimescale: 600)
-        let range = CMTimeRange(start: sTime, end: eTime)
+    }
 
+    static func generateThumbnails(for avAsset: AVAsset, count: Int = 10) async -> [UIImage] {
+        guard let dur = try? await avAsset.load(.duration) else { return [] }
+        let total = CMTimeGetSeconds(dur); guard total > 0 else { return [] }
+        let gen = AVAssetImageGenerator(asset: avAsset); gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 140, height: 140)
+        var imgs: [UIImage] = []
+        for i in 0..<count {
+            let t = CMTime(seconds: total * Double(i) / Double(max(1, count)), preferredTimescale: 600)
+            if let cg = try? await gen.image(at: t).image { imgs.append(UIImage(cgImage: cg)) }
+        }
+        return imgs
+    }
+
+    static func buildTrimmedComp(src: AVAsset, start: Double, end: Double, cutMiddle: Bool, speed: Double, mute: Bool, bgmURL: URL?) async -> AVMutableComposition? {
+        guard let dur = try? await src.load(.duration) else { return nil }
+        let total = CMTimeGetSeconds(dur)
+        let s = CMTime(seconds: max(0, min(start, total - 0.2)), preferredTimescale: 600)
+        let e = CMTime(seconds: max(CMTimeGetSeconds(s) + 0.2, min(end, total)), preferredTimescale: 600)
         let comp = AVMutableComposition()
         guard let vTrack = try? await src.loadTracks(withMediaType: .video).first,
-              let compV = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return false }
-        try? compV.insertTimeRange(range, of: vTrack, at: .zero)
-        if let pref = try? await vTrack.load(.preferredTransform) { compV.preferredTransform = pref }
+              let compV = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+        let compA = mute ? nil : comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        let aTrack = mute ? nil : (try? await src.loadTracks(withMediaType: .audio).first)
 
-        if let aTrack = try? await src.loadTracks(withMediaType: .audio).first,
-           let compA = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-            try? compA.insertTimeRange(range, of: aTrack, at: .zero)
-        }
-
-        if speed != 1.0 && speed > 0 {
-            let scaledDur = CMTimeMultiplyByFloat64(comp.duration, multiplier: 1.0 / speed)
-            comp.scaleTimeRange(CMTimeRange(start: .zero, duration: comp.duration), toDuration: scaledDur)
-        }
-
-        return await exportComposition(comp, creationDate: asset.creationDate)
-    }
-
-    static func mergeVideos(items: [MediaItem]) async -> Bool {
-        let comp = AVMutableComposition()
-        guard let compV = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return false }
-        let compA = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        let ranges = cutMiddle ? [CMTimeRange(start: .zero, end: s), CMTimeRange(start: e, end: dur)] : [CMTimeRange(start: s, end: e)]
         var cursor: CMTime = .zero
-
-        for item in items where item.isVideo {
-            let avAsset: AVAsset? = await withCheckedContinuation { cont in
-                let opts = PHVideoRequestOptions(); opts.isNetworkAccessAllowed = true
-                PHImageManager.default().requestAVAsset(forVideo: item.asset, options: opts) { av, _, _ in cont.resume(returning: av) }
-            }
-            guard let src = avAsset, let dur = try? await src.load(.duration),
-                  let vTrack = try? await src.loadTracks(withMediaType: .video).first else { continue }
-            let range = CMTimeRange(start: .zero, duration: dur)
-            try? compV.insertTimeRange(range, of: vTrack, at: cursor)
-            if cursor == .zero, let pref = try? await vTrack.load(.preferredTransform) { compV.preferredTransform = pref }
-            if let aTrack = try? await src.loadTracks(withMediaType: .audio).first {
-                try? compA?.insertTimeRange(range, of: aTrack, at: cursor)
-            }
-            cursor = CMTimeAdd(cursor, dur)
+        for r in ranges where CMTimeGetSeconds(r.duration) > 0.05 {
+            try? compV.insertTimeRange(r, of: vTrack, at: cursor)
+            if let a = aTrack { try? compA?.insertTimeRange(r, of: a, at: cursor) }
+            cursor = CMTimeAdd(cursor, r.duration)
         }
-        return cursor > .zero ? await exportComposition(comp, creationDate: Date()) : false
+        if let pref = try? await vTrack.load(.preferredTransform) { compV.preferredTransform = pref }
+        if speed != 1.0 && speed > 0 {
+            comp.scaleTimeRange(CMTimeRange(start: .zero, duration: comp.duration), toDuration: CMTimeMultiplyByFloat64(comp.duration, multiplier: 1.0 / speed))
+        }
+        if let bgm = bgmURL, let bgmTrack = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid),
+           let srcBgm = try? await AVURLAsset(url: bgm).loadTracks(withMediaType: .audio).first {
+            try? bgmTrack.insertTimeRange(CMTimeRange(start: .zero, duration: comp.duration), of: srcBgm, at: .zero)
+        }
+        return comp
     }
 
-    private static func exportComposition(_ comp: AVMutableComposition, creationDate: Date?) async -> Bool {
-        guard let session = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else { return false }
-        let outURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
-        session.outputURL = outURL; session.outputFileType = .mp4
-        await session.export()
-        guard session.status == .completed else { return false }
-        let saved = (try? await PHPhotoLibrary.shared().performChanges {
+    static func saveToPhotos(url: URL, date: Date?) async -> Bool {
+        let ok = (try? await PHPhotoLibrary.shared().performChanges {
             let req = PHAssetCreationRequest.forAsset()
-            req.addResource(with: .video, fileURL: outURL, options: nil)
-            if let d = creationDate { req.creationDate = d }
+            req.addResource(with: .video, fileURL: url, options: nil)
+            if let d = date { req.creationDate = d }
         }) != nil
-        try? FileManager.default.removeItem(at: outURL)
-        return saved
+        try? FileManager.default.removeItem(at: url)
+        return ok
     }
 }
