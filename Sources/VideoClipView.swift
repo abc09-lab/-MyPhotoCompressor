@@ -8,172 +8,218 @@ struct VideoClipSheet: View {
 
     @State private var segments: [VideoClipSegment] = []
     @State private var subtitles: [SubtitleOverlayItem] = []
-    @State private var selectedIdx = 0
+    @State private var audioTracks: [AudioTrackItem] = []
+    @State private var undoStack: [EditorSnapshot] = []
+    @State private var redoStack: [EditorSnapshot] = []
+
+    @State private var selectedSegIdx = 0
+    @State private var selectedSubID: UUID? = nil
+    @State private var selectedAudioID: UUID? = nil
+    @State private var zoomScale: CGFloat = 1.0
     @State private var currentTime: Double = 0
     @State private var isPlaying = false
     @State private var player = AVPlayer()
     @State private var timeObserver: Any?
+    @State private var rebuildTask: Task<Void, Never>? = nil
     @State private var isSeeking = false
-    @State private var cfg = VideoEditConfig()
+
+    @State private var ratio: VideoAspectRatio = .original
+    @State private var blurBg = true
     @State private var splitFilterRatio: CGFloat? = nil
-    @State private var muteAudio = false
-    @State private var bgmURL: URL?
+    @State private var muteOriginal = false
+    @State private var originalVol: Float = 1.0
     @State private var showAudioPicker = false
     @State private var activeTool = 0
     @State private var subInput = ""
     @State private var isExporting = false
     @State private var statusMsg = ""
+    @FocusState private var isInputFocused: Bool
 
-    private var totalDuration: Double { max(0.2, segments.reduce(0) { $0 + $1.duration + ($1.transitionNext == "黑場" ? 0.35 : 0) }) }
+    private var totalDuration: Double { max(0.2, segments.reduce(0) { $0 + $1.duration + ($1.transitionNext == .black ? 0.35 : 0) }) }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
-                // 1. 上方大畫面「零延遲所見即所得」預覽畫布
-                livePreviewCanvas
-                    .frame(maxWidth: .infinity).frame(height: 285).cornerRadius(14).padding(.horizontal, 12)
+            VStack(spacing: 8) {
+                // 1. 上方「預覽與匯出100%統一」實時畫布（支援手指拖動字幕位置與分屏線）
+                liveUnifiedPreview
+                    .frame(maxWidth: .infinity).frame(height: 265).cornerRadius(12).padding(.horizontal, 12)
 
-                // 2. 播放控制與分割欄
-                HStack {
-                    Button { splitAtPlayhead() } label: {
-                        Label("分割", systemImage: "scissors").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 5).background(Color.white.opacity(0.15)).cornerRadius(8)
-                    }.tint(.yellow)
-                    Spacer()
-                    Button { togglePlay() } label: { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title2).foregroundColor(.white) }
-                    Spacer()
-                    Text("\(fmt(currentTime)) / \(fmt(totalDuration))").font(.caption.monospacedDigit()).foregroundColor(.gray)
-                }.padding(.horizontal, 18)
+                // 2. 分割 + 10步撤銷/重做 + 播放控制 + 時間軸縮放列
+                controlActionBar.padding(.horizontal, 14)
 
-                // 3. 可拖動紅線＋多段膠卷軌道
-                CapCutTimelineView(segments: segments, subtitles: subtitles, totalDuration: totalDuration, currentTime: $currentTime, selectedSegIdx: $selectedIdx, onTapTransition: cycleTransition) { sec in
-                    scrubTo(sec)
-                }.padding(.horizontal, 12)
+                // 3. 多軌道時間軸（膠卷 + 可拖動綠字幕 + 可拖動橙音效）
+                CapCutTimelineView(segments: segments, subtitles: $subtitles, audioTracks: $audioTracks, totalDuration: totalDuration, currentTime: $currentTime, selectedSegIdx: $selectedSegIdx, selectedSubID: $selectedSubID, selectedAudioID: $selectedAudioID, zoomScale: $zoomScale, onSelectTransition: setTransition, onScrub: scrubTo, onCommitEdit: { recordHistory(); scheduleRebuild() })
+                    .padding(.horizontal, 12)
 
-                // 4. 工具面板與底部圖示欄
+                // 4. 情境參數編輯面板 + 底部圖示欄
                 bottomToolPanel.padding(.horizontal, 12)
                 capCutBottomIconBar
             }
             .background(Color.black.ignoresSafeArea()).preferredColorScheme(.dark)
             .navigationTitle("剪片工作台").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("關閉") { cleanupPlayer(); dismiss() }.foregroundColor(.white) }
+                ToolbarItem(placement: .topBarLeading) { Button("關閉") { cleanupAll(); dismiss() }.foregroundColor(.white) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isExporting ? "匯出中..." : "匯出") { exportFinalVideo() }
                         .font(.subheadline.bold()).padding(.horizontal, 12).padding(.vertical, 5)
                         .background(Color.pink).foregroundColor(.white).cornerRadius(8).disabled(isExporting || segments.isEmpty)
                 }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("收起鍵盤") { isInputFocused = false }.font(.subheadline.bold())
+                }
             }
-            .fileImporter(isPresented: $showAudioPicker, allowedContentTypes: [.audio]) { r in if case .success(let u) = r { bgmURL = u; Task { await rebuildPlayerItem(seekTo: currentTime) } } }
+            .fileImporter(isPresented: $showAudioPicker, allowedContentTypes: [.audio]) { handleAudioImport($0) }
             .task { await initSegments() }
-            .onDisappear { cleanupPlayer() }
+            .onDisappear { cleanupAll() }
         }
     }
-    private var previewAspectRatio: CGFloat? {
-        switch cfg.ratio {
-        case .original: return nil
-        case .r9_16: return 9.0 / 16.0
-        case .r16_9: return 16.0 / 9.0
-        case .r1_1: return 1.0
-        }
-    }
-
-    private var livePreviewCanvas: some View {
+    private var liveUnifiedPreview: some View {
         ZStack {
             Color(white: 0.08)
-            ZStack {
-                if cfg.ratio != .original && cfg.blurBg {
-                    RawAVPlayerLayerView(player: player, gravity: .resizeAspectFill)
-                        .scaleEffect(1.25).blur(radius: 18).opacity(0.65)
-                }
-                RawAVPlayerLayerView(player: player, gravity: .resizeAspect)
-                    .scaleEffect(x: cfg.mirror ? -1 : 1, y: 1)
-                    .saturation(cfg.filter == .vivid ? 1.38 : (cfg.filter == .mono ? 0 : 1))
-                    .contrast(cfg.filter == .vintage ? 1.15 : 1)
-
-                if let activeSub = subtitles.first(where: { currentTime >= $0.startSec && currentTime <= $0.endSec }) {
-                    VStack {
-                        Spacer()
-                        Text(activeSub.text).font(.system(size: 16, weight: .heavy)).foregroundColor(.white)
-                            .padding(.horizontal, 10).padding(.vertical, 4).background(.black.opacity(0.6)).cornerRadius(6)
-                            .padding(.bottom, 16)
-                    }
-                }
-
-                if let split = splitFilterRatio {
-                    GeometryReader { g in
-                        Rectangle().fill(Color.white).frame(width: 2.5).offset(x: g.size.width * split)
-                            .gesture(DragGesture().onChanged { v in splitFilterRatio = max(0.05, min(0.95, v.location.x / g.size.width)) })
-                    }
+            RawAVPlayerLayerView(player: player, gravity: .resizeAspect)
+            if let split = splitFilterRatio {
+                GeometryReader { g in
+                    Rectangle().fill(Color.white).frame(width: 2.5).offset(x: g.size.width * split)
+                        .gesture(DragGesture().onChanged { v in splitFilterRatio = max(0.05, min(0.95, v.location.x / g.size.width)); scheduleRebuild() })
                 }
             }
-            .aspectRatio(previewAspectRatio, contentMode: .fit)
-            .clipped()
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(cfg.ratio == .original ? 0 : 0.35), lineWidth: 1))
+            if let selID = selectedSubID, let idx = subtitles.firstIndex(where: { $0.id == selID }) {
+                GeometryReader { g in
+                    Circle().stroke(Color.yellow, lineWidth: 2).frame(width: 44, height: 44)
+                        .position(x: g.size.width * subtitles[idx].posX, y: g.size.height * subtitles[idx].posY)
+                        .gesture(DragGesture().onChanged { v in
+                            subtitles[idx].posX = max(0.1, min(0.9, v.location.x / g.size.width))
+                            subtitles[idx].posY = max(0.1, min(0.9, v.location.y / g.size.height))
+                        }.onEnded { _ in recordHistory(); scheduleRebuild() })
+                }
+            }
         }
+    }
+
+    private var controlActionBar: some View {
+        HStack(spacing: 12) {
+            Button { splitAtPlayhead() } label: { Image(systemName: "scissors").padding(6).background(Color.white.opacity(0.15)).cornerRadius(6) }.tint(.yellow)
+            Button { performUndo() } label: { Image(systemName: "arrow.uturn.backward") }.disabled(undoStack.isEmpty)
+            Button { performRedo() } label: { Image(systemName: "arrow.uturn.forward") }.disabled(redoStack.isEmpty)
+            Spacer()
+            Button { togglePlay() } label: { Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title3).foregroundColor(.white) }
+            Spacer()
+            Button { zoomScale = max(0.5, zoomScale - 0.3) } label: { Image(systemName: "minus.magnifyingglass") }
+            Button { zoomScale = min(3.0, zoomScale + 0.3) } label: { Image(systemName: "plus.magnifyingglass") }
+            Text("\(fmt(currentTime))/\(fmt(totalDuration))").font(.caption2.monospacedDigit()).foregroundColor(.gray)
+        }
+        .font(.subheadline).foregroundColor(.white)
     }
 
     private var capCutBottomIconBar: some View {
-        let items: [(String, String, Int)] = [("剪輯變速", "scissors", 0), ("畫布比例", "aspectratio", 1), ("濾鏡鏡像", "camera.filters", 2), ("字幕貼紙", "textformat", 3), ("配樂原聲", "music.note", 4)]
+        let items: [(String, String, Int)] = [("片段剪輯", "scissors", 0), ("畫布比例", "aspectratio", 1), ("單段濾鏡", "camera.filters", 2), ("自由字幕", "textformat", 3), ("多段音效", "music.note", 4)]
         return HStack {
             ForEach(items, id: \.2) { title, icon, idx in
-                Button { activeTool = idx } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: icon).font(.system(size: 18))
+                Button { activeTool = idx; isInputFocused = false } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: icon).font(.system(size: 17))
                         Text(title).font(.system(size: 10))
                     }.frame(maxWidth: .infinity).foregroundColor(activeTool == idx ? .pink : .white.opacity(0.75))
                 }
             }
-        }.padding(.vertical, 8).background(Color(white: 0.08))
+        }.padding(.vertical, 7).background(Color(white: 0.08))
     }
 
     @ViewBuilder
     private var bottomToolPanel: some View {
-        VStack(spacing: 10) {
-            if !statusMsg.isEmpty { Text(statusMsg).font(.caption).foregroundColor(.yellow) }
+        VStack(spacing: 8) {
+            if !statusMsg.isEmpty { Text(statusMsg).font(.caption2).foregroundColor(.yellow) }
             if activeTool == 0 {
-                HStack {
-                    Button("刪除選中段", role: .destructive) {
-                        if segments.count > 1 {
-                            segments.remove(at: min(selectedIdx, segments.count - 1)); selectedIdx = 0
-                            statusMsg = "🗑️ 已刪除片段（剩 \(segments.count) 段）"
-                            Task { await rebuildPlayerItem(seekTo: 0) }
-                        } else { statusMsg = "⚠️ 至少保留一段影片" }
-                    }.font(.caption.bold())
+                HStack(spacing: 10) {
+                    Button("刪除", role: .destructive) { deleteSelectedSegment() }.font(.caption.bold())
+                    Button("◀ 前移") { moveSegment(offset: -1) }.disabled(selectedSegIdx <= 0).font(.caption)
+                    Button("後移 ▶") { moveSegment(offset: 1) }.disabled(selectedSegIdx >= segments.count - 1).font(.caption)
                     Spacer()
-                    if segments.indices.contains(selectedIdx) {
-                        Picker("速度", selection: Binding(get: { segments[selectedIdx].speed }, set: { segments[selectedIdx].speed = $0; Task { await rebuildPlayerItem(seekTo: currentTime) } })) {
+                    if segments.indices.contains(selectedSegIdx) {
+                        Picker("", selection: Binding(get: { segments[selectedSegIdx].speed }, set: { recordHistory(); segments[selectedSegIdx].speed = $0; scheduleRebuild() })) {
                             Text("0.5x").tag(0.5); Text("1x").tag(1.0); Text("1.5x").tag(1.5); Text("2x").tag(2.0)
-                        }.pickerStyle(.segmented).frame(width: 200)
+                        }.pickerStyle(.segmented).frame(width: 165)
                     }
                 }
             } else if activeTool == 1 {
-                Picker("比例", selection: $cfg.ratio) { ForEach(VideoAspectRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
+                Picker("", selection: $ratio) { ForEach(VideoAspectRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).onChange(of: ratio) { _ in scheduleRebuild() }
                 HStack {
-                    Picker("動畫", selection: $cfg.anim) { ForEach(VideoAnimStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-                    Toggle("模糊底", isOn: $cfg.blurBg).labelsHidden(); Text("模糊底").font(.caption)
+                    Toggle("模糊背景填滿黑邊", isOn: $blurBg).font(.caption).onChange(of: blurBg) { _ in scheduleRebuild() }
                 }
             } else if activeTool == 2 {
-                Picker("濾鏡", selection: $cfg.filter) { ForEach(VideoFilterStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-                HStack {
-                    Toggle("左右鏡像", isOn: $cfg.mirror)
-                    Toggle("分屏對比線", isOn: Binding(get: { splitFilterRatio != nil }, set: { splitFilterRatio = $0 ? 0.5 : nil }))
-                }.font(.caption)
+                if segments.indices.contains(selectedSegIdx) {
+                    Picker("", selection: Binding(get: { segments[selectedSegIdx].filter }, set: { recordHistory(); segments[selectedSegIdx].filter = $0; scheduleRebuild() })) {
+                        ForEach(VideoFilterStyle.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                    HStack {
+                        Toggle("本段鏡像", isOn: Binding(get: { segments[selectedSegIdx].mirror }, set: { recordHistory(); segments[selectedSegIdx].mirror = $0; scheduleRebuild() }))
+                        Toggle("分屏對比", isOn: Binding(get: { splitFilterRatio != nil }, set: { splitFilterRatio = $0 ? 0.5 : nil; scheduleRebuild() }))
+                    }.font(.caption)
+                }
             } else if activeTool == 3 {
                 HStack {
-                    TextField("在紅線位置加字幕...", text: $subInput).textFieldStyle(.roundedBorder)
-                    Button("加入") {
-                        guard !subInput.isEmpty else { return }
-                        subtitles.append(SubtitleOverlayItem(text: subInput, startSec: currentTime, endSec: min(totalDuration, currentTime + 2.5)))
-                        statusMsg = "✅ 已加入字幕（\(fmt(currentTime))）"; subInput = ""
-                    }.buttonStyle(.borderedProminent).tint(.pink)
+                    TextField("輸入字幕...", text: $subInput).textFieldStyle(.roundedBorder).focused($isInputFocused).submitLabel(.done)
+                    Button("加入") { addSubtitle() }.buttonStyle(.borderedProminent).tint(.pink)
+                }
+                if let sid = selectedSubID, let i = subtitles.firstIndex(where: { $0.id == sid }) {
+                    HStack(spacing: 6) {
+                        Picker("", selection: $subtitles[i].color) { ForEach(SubtitleColorOption.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.frame(width: 80).onChange(of: subtitles[i].color) { _ in scheduleRebuild() }
+                        Button("小") { subtitles[i].fontSize = 28; scheduleRebuild() }.font(.caption2).buttonStyle(.bordered)
+                        Button("中") { subtitles[i].fontSize = 38; scheduleRebuild() }.font(.caption2).buttonStyle(.bordered)
+                        Button("大") { subtitles[i].fontSize = 52; scheduleRebuild() }.font(.caption2).buttonStyle(.bordered)
+                        Button("上") { subtitles[i].posY = 0.18; scheduleRebuild() }.font(.caption2).buttonStyle(.bordered)
+                        Button("下") { subtitles[i].posY = 0.85; scheduleRebuild() }.font(.caption2).buttonStyle(.bordered)
+                        Button(role: .destructive) { recordHistory(); subtitles.remove(at: i); selectedSubID = nil; scheduleRebuild() } label: { Image(systemName: "trash") }
+                    }
                 }
             } else {
                 HStack {
-                    Toggle("原聲靜音", isOn: $muteAudio).onChange(of: muteAudio) { _ in Task { await rebuildPlayerItem(seekTo: currentTime) } }
-                    Button(bgmURL == nil ? "匯入音樂" : "已加配樂 ✓") { showAudioPicker = true }.buttonStyle(.bordered)
-                }.font(.caption)
+                    Button("+ 匯入音效") { showAudioPicker = true }.buttonStyle(.borderedProminent).tint(.orange).font(.caption)
+                    Toggle("原聲靜音", isOn: $muteOriginal).font(.caption).onChange(of: muteOriginal) { _ in scheduleRebuild() }
+                    if let aid = selectedAudioID, let idx = audioTracks.firstIndex(where: { $0.id == aid }) {
+                        Slider(value: $audioTracks[idx].volume, in: 0...1).frame(width: 80).onChange(of: audioTracks[idx].volume) { _ in scheduleRebuild() }
+                        Button(role: .destructive) { recordHistory(); audioTracks.remove(at: idx); selectedAudioID = nil; scheduleRebuild() } label: { Image(systemName: "trash") }
+                    }
+                }
             }
         }.padding(10).background(Color.white.opacity(0.07)).cornerRadius(12)
+    }
+
+    private func recordHistory() {
+        undoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
+        if undoStack.count > 10 { undoStack.removeFirst() }
+        redoStack.removeAll()
+    }
+
+    private func performUndo() {
+        guard let prev = undoStack.popLast() else { return }
+        redoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
+        segments = prev.segments; subtitles = prev.subtitles; audioTracks = prev.audioTracks
+        selectedSegIdx = min(selectedSegIdx, max(0, segments.count - 1)); scheduleRebuild()
+    }
+
+    private func performRedo() {
+        guard let next = redoStack.popLast() else { return }
+        undoStack.append(EditorSnapshot(segments: segments, subtitles: subtitles, audioTracks: audioTracks))
+        segments = next.segments; subtitles = next.subtitles; audioTracks = next.audioTracks; scheduleRebuild()
+    }
+
+    private func scheduleRebuild() {
+        rebuildTask?.cancel()
+        let wasPlaying = isPlaying; let targetSec = currentTime
+        rebuildTask = Task {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard !Task.isCancelled, let built = await CapCutProjectEngine.buildComposition(segments: segments, muteOriginal: muteOriginal, originalVol: originalVol, audioTracks: audioTracks) else { return }
+            let vComp = await CapCutProjectEngine.buildUnifiedVideoComposition(for: built.0, windows: built.2, ratio: ratio, blurBg: blurBg, subtitles: subtitles, splitCompareX: splitFilterRatio)
+            guard !Task.isCancelled else { return }
+            let item = AVPlayerItem(asset: built.0); item.videoComposition = vComp; item.audioMix = built.1
+            await MainActor.run {
+                player.replaceCurrentItem(with: item)
+                player.seek(to: CMTime(seconds: targetSec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+                if wasPlaying { player.play() }
+            }
+        }
     }
 
     private func initSegments() async {
@@ -184,76 +230,102 @@ struct VideoClipSheet: View {
             let thumbs = await VideoEditorEngine.generateThumbnails(for: av, count: 6)
             list.append(VideoClipSegment(asset: av, creationDate: item.creationDate, trimStart: 0, trimEnd: dur, thumbnails: thumbs))
         }
-        await MainActor.run { segments = list; startTimeObserver() }
-        await rebuildPlayerItem(seekTo: 0)
+        await MainActor.run { segments = list; startTimeObserver(); scheduleRebuild() }
     }
-
-    private func rebuildPlayerItem(seekTo sec: Double) async {
-        guard let comp = await CapCutProjectEngine.buildLiveComposition(segments: segments, mute: muteAudio, bgmURL: bgmURL) else { return }
-        let item = AVPlayerItem(asset: comp)
-        await MainActor.run {
-            player.replaceCurrentItem(with: item)
-            player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-        }
-    }
-
-    private func scrubTo(_ sec: Double) {
-        if isPlaying { player.pause(); isPlaying = false }
-        guard !isSeeking else { return }
-        isSeeking = true
-        player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in isSeeking = false }
-    }
-
-    private func startTimeObserver() {
-        cleanupPlayer()
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
-            if isPlaying {
-                currentTime = CMTimeGetSeconds(t)
-                if currentTime >= totalDuration - 0.05 { isPlaying = false; player.pause(); currentTime = 0; player.seek(to: .zero) }
-            }
-        }
-    }
-
-    private func cleanupPlayer() { player.pause(); if let obs = timeObserver { player.removeTimeObserver(obs); timeObserver = nil } }
 
     private func splitAtPlayhead() {
         var acc = 0.0
         for i in segments.indices {
             let end = acc + segments[i].duration
             if currentTime > acc + 0.15 && currentTime < end - 0.15 {
+                recordHistory()
+                let ratioCut = (currentTime - acc) / segments[i].duration
                 let splitPoint = segments[i].trimStart + (currentTime - acc) * segments[i].speed
-                var p1 = segments[i]; p1.trimEnd = splitPoint
-                var p2 = segments[i]; p2.trimStart = splitPoint
-                segments.replaceSubrange(i...i, with: [p1, p2]); selectedIdx = i + 1
-                statusMsg = "✂️ 已於 \(fmt(currentTime)) 分割（共 \(segments.count) 段）"
-                Task { await rebuildPlayerItem(seekTo: currentTime) }; return
+                let tCut = max(1, min(segments[i].thumbnails.count - 1, Int(Double(segments[i].thumbnails.count) * ratioCut)))
+                var p1 = segments[i]; p1.trimEnd = splitPoint; p1.thumbnails = Array(segments[i].thumbnails.prefix(tCut))
+                var p2 = segments[i]; p2.trimStart = splitPoint; p2.thumbnails = Array(segments[i].thumbnails.suffix(from: min(tCut, segments[i].thumbnails.count)))
+                segments.replaceSubrange(i...i, with: [p1, p2]); selectedSegIdx = i + 1
+                statusMsg = "✂️ 已分割（共 \(segments.count) 段）"; scheduleRebuild(); return
             }
             acc = end
         }
         statusMsg = "⚠️ 請先將紅線移到片段中間再按分割"
     }
 
-    private func cycleTransition(at idx: Int) {
-        segments[idx].transitionNext = (segments[idx].transitionNext == "無" ? "黑場" : "無")
-        statusMsg = "🔄 轉場已切換為：\(segments[idx].transitionNext)"
-        Task { await rebuildPlayerItem(seekTo: currentTime) }
+    private func deleteSelectedSegment() {
+        guard segments.count > 1, segments.indices.contains(selectedSegIdx) else { statusMsg = "⚠️ 至少保留一段影片"; return }
+        recordHistory(); segments.remove(at: selectedSegIdx); selectedSegIdx = max(0, selectedSegIdx - 1); scheduleRebuild()
     }
 
+    private func moveSegment(offset: Int) {
+        let dest = selectedSegIdx + offset
+        guard segments.indices.contains(selectedSegIdx), segments.indices.contains(dest) else { return }
+        recordHistory(); segments.swapAt(selectedSegIdx, dest); selectedSegIdx = dest; scheduleRebuild()
+    }
+
+    private func setTransition(at idx: Int, type: ClipTransitionType) {
+        recordHistory(); segments[idx].transitionNext = type
+        statusMsg = "🔄 過渡已設為：\(type.rawValue)"; scheduleRebuild()
+    }
+
+    private func addSubtitle() {
+        guard !subInput.isEmpty else { return }
+        recordHistory()
+        let newSub = SubtitleOverlayItem(text: subInput, startSec: currentTime, endSec: min(totalDuration, currentTime + 2.5))
+        subtitles.append(newSub); selectedSubID = newSub.id; subInput = ""; isInputFocused = false; scheduleRebuild()
+    }
+
+    private func handleAudioImport(_ res: Result<URL, Error>) {
+        guard case .success(let u) = res else { return }
+        let granted = u.startAccessingSecurityScopedResource()
+        defer { if granted { u.stopAccessingSecurityScopedResource() } }
+        let safeURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "_" + u.lastPathComponent)
+        guard (try? FileManager.default.copyItem(at: u, to: safeURL)) != nil else { return }
+        Task {
+            let av = AVURLAsset(url: safeURL)
+            let d = max(1.0, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
+            await MainActor.run {
+                recordHistory()
+                let track = AudioTrackItem(name: u.lastPathComponent, url: safeURL, startSec: currentTime, durationSec: d)
+                audioTracks.append(track); selectedAudioID = track.id; scheduleRebuild()
+            }
+        }
+    }
+
+    private func scrubTo(_ sec: Double) {
+        if isPlaying { player.pause(); isPlaying = false }
+        guard !isSeeking else { return }
+        isSeeking = true; player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in isSeeking = false }
+    }
+
+    private func startTimeObserver() {
+        if let obs = timeObserver { player.removeTimeObserver(obs) }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
+            if isPlaying { currentTime = CMTimeGetSeconds(t); if currentTime >= totalDuration - 0.05 { isPlaying = false; player.pause(); currentTime = 0; player.seek(to: .zero) } }
+        }
+    }
+
+    private func cleanupAll() {
+        rebuildTask?.cancel(); player.pause()
+        if let obs = timeObserver { player.removeTimeObserver(obs); timeObserver = nil }
+        for aud in audioTracks { try? FileManager.default.removeItem(at: aud.url) }
+    }
     private func togglePlay() { if isPlaying { player.pause(); isPlaying = false } else { player.play(); isPlaying = true } }
 
     private func exportFinalVideo() {
-        isExporting = true; statusMsg = "正在渲染高清成品..."
+        isExporting = true; statusMsg = "正在渲染匯出..."
         Task {
-            guard let comp = await CapCutProjectEngine.buildLiveComposition(segments: segments, mute: muteAudio, bgmURL: bgmURL) else {
-                await MainActor.run { isExporting = false; statusMsg = "❌ 匯出失敗" }; return
-            }
-            let vComp = await CapCutProjectEngine.buildLiveVideoComposition(for: comp, cfg: cfg, subtitles: subtitles, splitCompareX: nil)
-            let ok = await VideoEffectsEngine.exportFinal(comp: comp, videoComp: vComp, date: segments.first?.creationDate)
+            guard let built = await CapCutProjectEngine.buildComposition(segments: segments, muteOriginal: muteOriginal, originalVol: originalVol, audioTracks: audioTracks) else { await MainActor.run { isExporting = false; statusMsg = "❌ 匯出失敗" }; return }
+            let vComp = await CapCutProjectEngine.buildUnifiedVideoComposition(for: built.0, windows: built.2, ratio: ratio, blurBg: blurBg, subtitles: subtitles, splitCompareX: splitFilterRatio)
+            let ok = await VideoEffectsEngine.exportFinal(comp: built.0, videoComp: vComp, date: segments.first?.creationDate)
             await MainActor.run { isExporting = false; statusMsg = ok ? "✅ 已鎖死原日期儲存至相簿！" : "❌ 匯出失敗" }
         }
     }
 
-    private func fmt(_ s: Double) -> String { String(format: "%02d:%04.1f", Int(s) / 60, s.truncatingRemainder(dividingBy: 60)) }
+    private func fmt(_ s: Double) -> String {
+        let total = Int(s); let h = total / 3600; let m = (total % 3600) / 60; let sec = s.truncatingRemainder(dividingBy: 60)
+        return h > 0 ? String(format: "%d:%02d:%04.1f", h, m, sec) : String(format: "%02d:%04.1f", m, sec)
+    }
 }
 
 struct RawAVPlayerLayerView: UIViewRepresentable {
@@ -263,8 +335,6 @@ struct RawAVPlayerLayerView: UIViewRepresentable {
     func updateUIView(_ uiView: PlayerUIView, context: Context) { uiView.playerLayer.player = player; uiView.playerLayer.videoGravity = gravity }
     final class PlayerUIView: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
-        required init?(coder: NSCoder) { fatalError() }
-        override init(frame: CGRect) { super.init(frame: frame) }
+        var playerLayer: AVPlayerLayer { (layer as? AVPlayerLayer) ?? AVPlayerLayer() }
     }
 }
