@@ -51,6 +51,9 @@ struct ContentView: View {
                 }
             }.tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }.tag(2)
         }
+        .onChange(of: selectedTab) { newTab in
+            if vm.isProcessing { selectedTab = 0 }
+        }
         .sheet(isPresented: $showPickerSheet) {
             MediaBrowserSheet(selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText, mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum, formatFilter: $formatFilter, minSizeFilter: $minSizeFilter, sortField: $sortField, sortOrder: $sortOrder, albums: vm.albums, availableFormats: availableFormats, filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) })
         }
@@ -61,6 +64,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            cleanTempDirectory()
             PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
                 if (status == .authorized || status == .limited) && vm.allItems.isEmpty { Task { @MainActor in vm.loadPhotoLibrary() } }
             }
@@ -74,6 +78,14 @@ struct ContentView: View {
             Text(vm.batchErrorMsg ?? "")
         }
     }
+
+    private func cleanTempDirectory() {
+        let tmp = FileManager.default.temporaryDirectory
+        if let files = try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil) {
+            files.forEach { try? FileManager.default.removeItem(at: $0) }
+        }
+    }
+
     private func openBrowser() {
         if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
         showPickerSheet = true
@@ -135,6 +147,8 @@ struct ContentView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(targetMbps == 0 ? (appLang == .en ? "Bitrate: Auto" : "目標碼率：自動最佳化") : "目標碼率上限：\(Int(targetMbps)) Mbps").font(.subheadline)
                             Slider(value: $targetMbps, in: 0...30, step: 2)
+                            Text(appLang == .en ? "Note: iOS export bitrate is a target estimate." : "註：iOS 系統匯出碼率為參考上限，實際大小視畫面複雜度而定")
+                                .font(.caption2).foregroundColor(.secondary)
                         }
                         Divider()
                         Picker(appLang == .en ? "Original Action" : "原檔處理", selection: $origActionMode) { ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
@@ -144,6 +158,7 @@ struct ContentView: View {
                 }.padding(.horizontal).padding(.bottom, 110)
             }
             .liquidAmbientBackground()
+            .allowsHitTesting(!vm.isProcessing)
             .navigationTitle(t.appTitle)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
