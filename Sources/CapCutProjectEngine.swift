@@ -71,12 +71,10 @@ enum CapCutProjectEngine {
 
     static func buildComposition(segments: [VideoClipSegment], muteOriginal: Bool, originalVol: Float, audioTracks: [AudioTrackItem]) async throws -> (AVMutableComposition, AVAudioMix?, [SegmentWindow]) {
         let comp = AVMutableComposition()
-        guard let trackA = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 1),
-              let trackB = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 2) else {
-            throw NSError(domain: "CapCutProjectEngine", code: -1, userInfo: [NSLocalizedDescriptionKey: "無法建立視頻軌道"])
+        guard let mainVideoTrack = comp.addMutableTrack(withMediaType: .video, preferredTrackID: 1) else {
+            throw NSError(domain: "CapCutProjectEngine", code: -1, userInfo: [NSLocalizedDescriptionKey: "無法建立主視頻軌"])
         }
-        let vTracks = [trackA, trackB]
-        let aTracks = muteOriginal ? [] : [comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 3), comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 4)].compactMap { $0 }
+        let mainAudioTrack = muteOriginal ? nil : comp.addMutableTrack(withMediaType: .audio, preferredTrackID: 2)
         var audioParams: [AVMutableAudioMixInputParameters] = []
         var trackRamps: [CMPersistentTrackID: [(CMTimeRange, Float, Float)]] = [:]
         var windows: [SegmentWindow] = []
@@ -87,49 +85,45 @@ enum CapCutProjectEngine {
             guard let vTrack = try await seg.asset.loadTracks(withMediaType: .video).first else {
                 throw NSError(domain: "CapCutProjectEngine", code: -2, userInfo: [NSLocalizedDescriptionKey: "片段讀取視頻軌失敗"])
             }
-            let targetV = vTracks[idx % 2]
             let prevTrans = idx > 0 ? segments[idx - 1].transitionNext : .none
-            let overlap = (prevTrans == .dissolve && seg.duration > 0.7) ? 0.5 : 0.0
-            if overlap > 0 { cursor = CMTimeSubtract(cursor, CMTime(seconds: overlap, preferredTimescale: 600)) }
+            let overlapSec = (prevTrans == .dissolve && seg.duration > 0.7) ? 0.5 : 0.0
+            let isDissolveIn = overlapSec > 0
+            if overlapSec > 0 { cursor = CMTimeSubtract(cursor, CMTime(seconds: overlapSec, preferredTimescale: 600)) }
 
             let rawRange = CMTimeRange(start: CMTime(seconds: seg.trimStart, preferredTimescale: 600), end: CMTime(seconds: seg.trimEnd, preferredTimescale: 600))
             let scaledDur = CMTime(seconds: seg.duration, preferredTimescale: 600)
             let insertRange = CMTimeRange(start: cursor, duration: rawRange.duration)
 
-            try targetV.insertTimeRange(rawRange, of: vTrack, at: cursor)
+            try mainVideoTrack.insertTimeRange(rawRange, of: vTrack, at: cursor)
             if idx == 0, let pref = try await vTrack.load(.preferredTransform) {
-                trackA.preferredTransform = pref
-                trackB.preferredTransform = pref
+                mainVideoTrack.preferredTransform = pref
             }
-            try targetV.scaleTimeRange(insertRange, toDuration: scaledDur)
+            try mainVideoTrack.scaleTimeRange(insertRange, toDuration: scaledDur)
 
-            if aTracks.count == 2, let aTrack = try await seg.asset.loadTracks(withMediaType: .audio).first {
-                let targetA = aTracks[idx % 2]
-                try targetA.insertTimeRange(rawRange, of: aTrack, at: cursor)
-                try targetA.scaleTimeRange(insertRange, toDuration: scaledDur)
-                if overlap > 0 {
-                    let prevA = aTracks[(idx - 1) % 2]
-                    let rampRange = CMTimeRange(start: cursor, duration: CMTime(seconds: overlap, preferredTimescale: 600))
-                    trackRamps[prevA.trackID, default: []].append((rampRange, originalVol, 0))
-                    trackRamps[targetA.trackID, default: []].append((rampRange, 0, originalVol))
+            if let aTrk = mainAudioTrack, let srcAudio = try await seg.asset.loadTracks(withMediaType: .audio).first {
+                try aTrk.insertTimeRange(rawRange, of: srcAudio, at: cursor)
+                try aTrk.scaleTimeRange(insertRange, toDuration: scaledDur)
+                if isDissolveIn {
+                    let rampRange = CMTimeRange(start: cursor, duration: CMTime(seconds: overlapSec, preferredTimescale: 600))
+                    trackRamps[aTrk.trackID, default: []].append((rampRange, originalVol, 0))
                 }
             }
 
             let sSec = CMTimeGetSeconds(cursor)
             cursor = CMTimeAdd(cursor, scaledDur)
-            windows.append(SegmentWindow(seg: seg, trackID: targetV.trackID, startSec: sSec, endSec: CMTimeGetSeconds(cursor), isDissolveIn: overlap > 0))
+            windows.append(SegmentWindow(seg: seg, trackID: mainVideoTrack.trackID, startSec: sSec, endSec: CMTimeGetSeconds(cursor), isDissolveIn: isDissolveIn))
 
             if seg.transitionNext == .black {
                 let blackRange = CMTimeRange(start: cursor, duration: CMTime(seconds: 0.35, preferredTimescale: 600))
-                for trk in aTracks {
-                    trackRamps[trk.trackID, default: []].append((blackRange, 0, 0))
+                if let aTrk = mainAudioTrack {
+                    trackRamps[aTrk.trackID, default: []].append((blackRange, 0, 0))
                 }
                 cursor = CMTimeAdd(cursor, CMTime(seconds: 0.35, preferredTimescale: 600))
             }
             totalEnd = max(totalEnd, cursor)
         }
 
-        for aTrk in aTracks {
+        if let aTrk = mainAudioTrack {
             let p = AVMutableAudioMixInputParameters(track: aTrk)
             p.setVolume(originalVol, at: .zero)
             for (r, sVol, eVol) in trackRamps[aTrk.trackID] ?? [] {
@@ -157,7 +151,7 @@ enum CapCutProjectEngine {
 
         let mix = AVMutableAudioMix()
         mix.inputParameters = audioParams
-        return (comp, mix, windows)
+        return totalEnd > .zero ? (comp, mix, windows) : nil
     }
 
     static func buildUnifiedVideoComposition(for comp: AVMutableComposition, windows: [SegmentWindow], ratio: VideoAspectRatio, blurBg: Bool, subtitles: [SubtitleOverlayItem], splitCompareX: CGFloat?) async throws -> AVVideoComposition {
