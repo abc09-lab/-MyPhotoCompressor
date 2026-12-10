@@ -47,10 +47,12 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            -IDEBuildingContinueAfterErrors=YES \
+            -quiet \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
-
+            
       - name: Package IPA
         run: |
           mkdir -p Payload
