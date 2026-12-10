@@ -57,6 +57,11 @@ jobs:
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
           zip -r MyPhotoCompressor.ipa Payload
 
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Release v1.0.${{ github.run_number }}
           body: |
             ### 📱 全能無損日期壓縮與極客工具箱 (MyPhotoCompressor)
             * 🎨 **全新卡片式介面**：加入一鍵情境預設（無感微壓／社交傳送／極限清位）及 iOS 26/27 Liquid Glass 適配
@@ -64,3 +69,4 @@ jobs:
             * 🧰 **全能瑞士軍刀工具箱**：拼圖合併 PDF、極速剪片、提取純音訊（M4A）、離線掃字（OCR）、本地解壓打包及倉頡字典
             
             **安裝方式**：直接點擊下方 `MyPhotoCompressor.ipa` 下載，匯入 SideStore / LiveContainer / TrollStore 即可使用。
+          files: MyPhotoCompressor.ipa
