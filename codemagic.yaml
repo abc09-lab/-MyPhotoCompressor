@@ -1,0 +1,53 @@
+workflows:
+  ios-unsigned-ipa:
+    name: Build Unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Generate AppIcon from icon.png
+        script: |
+          mkdir -p Assets.xcassets/AppIcon.appiconset
+          sips -s format png -z 1024 1024 icon.png --out Assets.xcassets/AppIcon.appiconset/icon1024.png
+          cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "filename" : "icon1024.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+      - name: Install XcodeGen & Generate Project
+        script: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build Unsigned App
+        script: |
+          xcodebuild -project MyPhotoCompressor.xcodeproj \
+            -scheme MyPhotoCompressor \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_IDENTITY=""
+
+      - name: Package IPA
+        script: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
+          zip -r MyPhotoCompressor.ipa Payload
+
+    artifacts:
+      - MyPhotoCompressor.ipa
