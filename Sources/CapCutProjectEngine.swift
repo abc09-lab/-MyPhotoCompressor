@@ -55,7 +55,6 @@ enum CapCutProjectEngine {
         }
         return cursor > .zero ? comp : nil
     }
-}
     private static let ciCtx = CIContext()
 
     static func buildLiveVideoComposition(for comp: AVMutableComposition, cfg: VideoEditConfig, subtitles: [SubtitleOverlayItem], splitCompareX: CGFloat?) async -> AVVideoComposition? {
