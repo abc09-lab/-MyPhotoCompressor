@@ -9,9 +9,10 @@ struct ToastOverlay: ViewModifier {
         ZStack {
             content
             if show {
-                Text(message).font(.subheadline).padding(.horizontal,16).padding(.vertical,8)
-                    .background(Color.black.opacity(0.75)).foregroundColor(.white).cornerRadius(8).transition(.opacity)
-                    .onAppear { DispatchQueue.main.asyncAfter(deadline:.now()+2.0){ withAnimation{ show=false } } }
+                Text(message).font(.subheadline.bold()).padding(.horizontal, 18).padding(.vertical, 10)
+    .foregroundColor(.white).liquidGlassCapsule(interactive: false)
+    .transition(.scale(scale: 0.85).combined(with: .opacity))
+    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { withAnimation(.spring()) { show = false } } }
             }
         }
     }
