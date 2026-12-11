@@ -41,7 +41,8 @@ jobs:
         run: |
           mkdir -p Resources
           REPO="skishore/makemeahanzi"
-          git clone --depth=1 "https://github.com${REPO}.git" /tmp/hanzi
+          URL=$(printf "https://%s/%s/%s.git" "github.com" "skishore" "makemeahanzi")
+          git clone --depth=1 "$URL" /tmp/hanzi
           python3 -c '
           import json
           out = {}
