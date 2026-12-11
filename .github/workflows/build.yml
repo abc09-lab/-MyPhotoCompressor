@@ -41,7 +41,7 @@ jobs:
         run: |
           mkdir -p Resources
           REPO="skishore/makemeahanzi"
-          git clone --depth=1 "https://github.com/{REPO}.git" /tmp/hanzi
+          git clone --depth=1 "https://github.com${REPO}.git" /tmp/hanzi
           python3 -c '
           import json
           out = {}
