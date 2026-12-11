@@ -1,10 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ArchiveCenterSheet: View {
-    @Environment(\.dismiss) var dismiss
+struct ArchiveCenterView: View {
     let selectedItems: [MediaItem]
     let isEN: Bool
+    var showDoneButton: Bool = false
+    @Environment(\.dismiss) private var dismiss
+
     @State private var showFileImporter = false
     @State private var statusText = "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz"
     @State private var zipFileName = "Photos_Backup"
@@ -31,7 +33,7 @@ struct ArchiveCenterSheet: View {
                             }
                             .padding()
                             .frame(maxWidth: .infinity)
-                            .background(Color.accentColor.opacity(0.15))
+                            .background(Color.accentColor.opacity(0.14))
                             .foregroundColor(.accentColor)
                             .cornerRadius(14)
                         }
@@ -43,8 +45,8 @@ struct ArchiveCenterSheet: View {
                             .foregroundColor(.secondary)
                     }
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: true)
-
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                     // 2. 無損打包 ZIP 卡片
                     VStack(alignment: .leading, spacing: 12) {
                         Text(isEN ? "2. Pack Selected Photos/Videos to ZIP" : "2. 將已選相片/影片無損打包成 ZIP")
@@ -68,6 +70,7 @@ struct ArchiveCenterSheet: View {
                         }
                         .buttonStyle(LiquidSpringButtonStyle())
                         .disabled(selectedItems.isEmpty || isWorking)
+
                         if let url = shareURL {
                             ShareLink(item: url) {
                                 HStack {
@@ -85,15 +88,18 @@ struct ArchiveCenterSheet: View {
                         }
                     }
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: true)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                 }
                 .padding()
             }
             .liquidAmbientBackground()
-            .navigationTitle(isEN ? "Unzip & ZIP Packer" : "全能解壓縮與打包")
+            .navigationTitle(isEN ? "Archive" : "解壓與打包")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(isEN ? "Done" : "完成") { dismiss() }
+                if showDoneButton {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(isEN ? "Done" : "完成") { dismiss() }
+                    }
                 }
             }
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.archive, .zip, .gzip, .bz2, .data], allowsMultipleSelection: false) { result in

@@ -49,10 +49,10 @@ struct ContentView: View {
     var body: some View {
         TabView(selection: $selectedTab) {
             compressTabView
-                .tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }
+                .tabItem { Label(appLang == .en ? "Compress" : "壓縮", systemImage: "arrow.down.circle.fill") }
                 .tag(0)
-            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en)
-                .tabItem { Label(appLang == .en ? "Archive" : "解壓打包", systemImage: "doc.zipper") }
+            ArchiveCenterView(selectedItems: vm.selectedItemsList, isEN: appLang == .en, showDoneButton: false)
+                .tabItem { Label(appLang == .en ? "Archive" : "封存", systemImage: "archivebox.fill") }
                 .tag(1)
             ToolboxTabView(vm: vm, isEN: appLang == .en, onOpenBrowser: openBrowser) { newAssetId in
                 selectedTab = 0
@@ -61,11 +61,8 @@ struct ContentView: View {
                     vm.selectedIDs = [newAssetId]
                 }
             }
-            .tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }
+            .tabItem { Label(appLang == .en ? "Toolbox" : "工具", systemImage: "square.grid.2x2.fill") }
             .tag(2)
-        }
-        .onChange(of: selectedTab) { _, _ in
-            if vm.isProcessing { selectedTab = 0 }
         }
         .sheet(isPresented: $showPickerSheet) {
             MediaBrowserSheet(
@@ -84,17 +81,22 @@ struct ContentView: View {
                 filteredItems: filteredAndSortedItems,
                 onReload: { vm.loadPhotoLibrary(force: true) }
             )
+            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showGuideSheet) {
             GuideAndUpdateSheet()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showCompareSheet) {
             if let sample = vm.selectedItemsList.first(where: { !$0.isVideo }) {
                 ComparePreviewSheet(item: sample, format: photoFormat, quality: photoQuality, scale: photoScale)
+                    .presentationDragIndicator(.visible)
             }
         }
         .sheet(isPresented: $showAICleaner) {
             AICleanerSheet(vm: vm, isEN: appLang == .en)
+                .presentationDragIndicator(.visible)
         }
         .onAppear {
             cleanTempDirectory()
@@ -137,7 +139,7 @@ struct ContentView: View {
                                     .font(.title3.bold())
                                 Text(vm.selectedIDs.isEmpty ? (appLang == .en ? "Tap to scan & batch select" : "點擊前往相簿篩選大檔案") : "\(t.selectedSizeLabel) \(ByteCountFormatter.string(fromByteCount: vm.selectedTotalSize, countStyle: .file))")
                                     .font(.subheadline)
-                                    .foregroundColor(vm.selectedIDs.isEmpty ? .secondary : .orange)
+                                    .foregroundColor(vm.selectedIDs.isEmpty ? .secondary : .accentColor)
                             }
                             Spacer()
                             Button(action: openBrowser) {
@@ -154,8 +156,8 @@ struct ContentView: View {
                                     .font(.caption.bold())
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
-                                    .background(Color.blue.opacity(0.15))
-                                    .foregroundColor(.blue)
+                                    .background(Color.accentColor.opacity(0.14))
+                                    .foregroundColor(.accentColor)
                                     .cornerRadius(6)
                                 if vm.selectedItemsList.contains(where: { !$0.isVideo }) {
                                     Button { showCompareSheet = true } label: {
@@ -163,8 +165,8 @@ struct ContentView: View {
                                             .font(.caption.bold())
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 4)
-                                            .background(Color.purple.opacity(0.15))
-                                            .foregroundColor(.purple)
+                                            .background(Color.secondary.opacity(0.14))
+                                            .foregroundColor(.primary)
                                             .cornerRadius(6)
                                     }
                                     .buttonStyle(LiquidSpringButtonStyle())
@@ -178,7 +180,7 @@ struct ContentView: View {
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 20, interactive: true)
 
-                    // ✨ AI 智能篩選相似連拍相
+                    // ✨ AI 智能篩選相似連拍相（精簡色彩預算，遵循單一主色強調）
                     Button {
                         if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
                         showAICleaner = true
@@ -186,9 +188,11 @@ struct ContentView: View {
                         HStack(spacing: 10) {
                             Image(systemName: "sparkles")
                                 .font(.title3)
+                                .foregroundColor(.accentColor)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(appLang == .en ? "AI Smart Burst & Duplicate Cleaner" : "✨ AI 智能篩選相似連拍相")
+                                Text(appLang == .en ? "AI Smart Burst & Duplicate Cleaner" : "AI 智能篩選相似連拍相")
                                     .font(.subheadline.bold())
+                                    .foregroundColor(.primary)
                                 Text(appLang == .en ? "Auto-pick best portrait & clear duplicates" : "自動挑出最佳人像，一鍵清理重複連拍")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
@@ -200,16 +204,22 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
-                        .foregroundColor(.purple)
-                        .liquidGlassCard(cornerRadius: 18, interactive: true)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                     }
                     .buttonStyle(LiquidSpringButtonStyle())
-                    // 2. 一鍵情境預設膠囊
+                    // 2. 一鍵情境預設膠囊（單色克制設計，不搶主按鈕焦點）
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
-                            presetChip(appLang == .en ? "💎 Light (85%)" : "💎 無感微壓", color: .blue) { photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0 }
-                            presetChip(appLang == .en ? "💬 Social Share" : "💬 社交傳送", color: .green) { photoQuality = 0.70; photoScale = 0.8; videoResolution = .p1080; targetMbps = 8 }
-                            presetChip(appLang == .en ? "🚀 Max Save" : "🚀 極限清位", color: .orange) { photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true }
+                            presetChip(appLang == .en ? "Light (85%)" : "無感微壓", icon: "sparkles") {
+                                photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0
+                            }
+                            presetChip(appLang == .en ? "Social Share" : "社交傳送", icon: "paperplane") {
+                                photoQuality = 0.70; photoScale = 0.8; videoResolution = .p1080; targetMbps = 8
+                            }
+                            presetChip(appLang == .en ? "Max Save" : "極限清位", icon: "bolt") {
+                                photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true
+                            }
                         }
                     }
 
@@ -253,19 +263,25 @@ struct ContentView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showGuideSheet = true } label: { Image(systemName: "questionmark.circle") }
+                    Button { showGuideSheet = true } label: {
+                        Label(t.guideBtn, systemImage: "questionmark.circle")
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom) { bottomActionBar }
         }
     }
 
-    private func presetChip(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
+    private func presetChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 8)
-                .foregroundColor(color)
+            Label(title, systemImage: icon)
+                .font(.caption.bold())
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .foregroundColor(.primary)
                 .liquidGlassCapsule(interactive: true)
-        }.buttonStyle(LiquidSpringButtonStyle())
+        }
+        .buttonStyle(LiquidSpringButtonStyle())
     }
 
     private var isDestructiveMode: Bool {
