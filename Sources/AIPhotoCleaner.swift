@@ -170,7 +170,7 @@ struct AICleanerSheet: View {
         let isChecked = checkedIDs.contains(item.id)
         let borderColor: Color = isBest ? .green : (isChecked ? .red : .clear)
         return ZStack(alignment: .topTrailing) {
-            MediaThumbnailCell(item: item, isSelected: false, onToggleSelect: {}, onPreview: {})
+MediaThumbnailCell(item: item, isSelected: false)
                 .frame(width: 96, height: 112)
                 .cornerRadius(12)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2.5))
