@@ -108,3 +108,23 @@ enum CangjieEngine {
         return lookup(text: key).first!
     }
 }
+// MARK: - 兼容橋接層（對接 CangjieView 介面）
+extension CangjieEntry {
+    var code: String { cjCode }
+}
+
+enum CangjieDictionary {
+    static func lookup(query: String) -> [CangjieEntry] {
+        CangjieEngine.lookup(text: query)
+    }
+
+    static func keyToRoot(_ key: Character) -> String {
+        CangjieEngine.keyToRadical[Character(key.uppercased())] ?? String(key)
+    }
+
+    static func quickCode(for code: String) -> String {
+        let up = code.uppercased()
+        guard up.count > 2, let f = up.first, let l = up.last else { return up }
+        return "\(keyToRoot(f))\(keyToRoot(l)) (\(f)\(l))"
+    }
+}
