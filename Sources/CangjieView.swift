@@ -16,6 +16,7 @@ struct CangjieSheet: View {
     @State private var wrongCount = 0
     @State private var useCustomKeyboard = true
     @State private var showHint = false
+    @State private var splitHorizontal = false // false: 由上至下分色, true: 由左至右分色
 
     private var results: [CangjieEntry] {
         let q = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,24 +110,59 @@ struct CangjieSheet: View {
                     .padding(.horizontal)
                 }
 
-                if results.indices.contains(selectedIdx) {
+                                if results.indices.contains(selectedIdx) {
                     let entry = results[selectedIdx]
+                    let codes = Array(entry.code.uppercased())
+                    let palette: [Color] = [
+                        Color(white: 0.28), // 1: 深灰
+                        .orange,            // 2: 橙
+                        .blue,              // 3: 藍
+                        .green,             // 4: 綠
+                        .purple             // 5: 紫
+                    ]
+
                     VStack(spacing: 14) {
-                        Text(entry.char).font(.system(size: 64, weight: .bold))
+                        // 大字分色預覽（點擊切換上下 / 左右分色方向）
+                        Text(entry.char)
+                            .font(.system(size: 88, weight: .bold))
+                            .foregroundStyle(sharpCodeGradient(count: codes.count, palette: palette, horizontal: splitHorizontal))
+                            .shadow(color: .black.opacity(0.15), radius: 2, y: 2)
+                            .onTapGesture {
+                                withAnimation(.spring(response: 0.3)) { splitHorizontal.toggle() }
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+
+                        Text(splitHorizontal ? "↔ 左右分色模式（點擊大字切換）" : "↕ 上下分色模式（點擊大字切換）")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+
+                        // 下方 1-5 碼對應色塊（同你截圖底部色標一致）
                         HStack(spacing: 8) {
-                            ForEach(Array(entry.code.uppercased()), id: \.self) { ch in
+                            ForEach(0..<codes.count, id: \.self) { idx in
+                                let ch = codes[idx]
                                 let root = CangjieDictionary.keyToRoot(ch)
-                                VStack(spacing: 4) {
-                                    Text(root).font(.title2.bold()).foregroundColor(.accentColor)
-                                    Text(String(ch)).font(.caption.monospaced()).foregroundColor(.secondary)
+                                let col = palette[idx % palette.count]
+                                VStack(spacing: 3) {
+                                    Text("\(idx + 1)")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .foregroundColor(.white.opacity(0.85))
+                                    Text(root)
+                                        .font(.title2.bold())
+                                        .foregroundColor(.white)
+                                    Text(String(ch))
+                                        .font(.caption2.monospaced())
+                                        .foregroundColor(.white.opacity(0.9))
                                 }
-                                .frame(width: 48, height: 60)
-                                .background(Color.accentColor.opacity(0.12))
+                                .frame(width: 50, height: 68)
+                                .background(col)
                                 .cornerRadius(12)
+                                .shadow(color: col.opacity(0.35), radius: 4, y: 2)
                             }
                         }
+
                         Text("速成碼：\(CangjieDictionary.quickCode(for: entry.code))")
-                            .font(.subheadline.bold()).foregroundColor(.orange)
+                            .font(.subheadline.bold())
+                            .foregroundColor(.orange)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(18)
@@ -281,6 +317,23 @@ struct CangjieSheet: View {
             wrongCount += 1
             showHint = true
         }
+    }
+
+    private func sharpCodeGradient(count: Int, palette: [Color], horizontal: Bool) -> LinearGradient {
+        let n = max(1, min(5, count))
+        var stops: [Gradient.Stop] = []
+        for i in 0..<n {
+            let col = palette[i % palette.count]
+            let start = Double(i) / Double(n)
+            let end = Double(i + 1) / Double(n)
+            stops.append(.init(color: col, location: start + 0.001))
+            stops.append(.init(color: col, location: end - 0.001))
+        }
+        return LinearGradient(
+            stops: stops,
+            startPoint: horizontal ? .leading : .top,
+            endPoint: horizontal ? .trailing : .bottom
+        )
     }
 }
 
