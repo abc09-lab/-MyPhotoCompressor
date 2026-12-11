@@ -27,6 +27,25 @@ workflows:
           }
           EOF
 
+      - name: Build Hanzi Stroke Data (Scheme A)
+        script: |
+          mkdir -p Resources
+          URL=$(printf "https://%s/%s/%s.git" "github.com" "skishore" "makemeahanzi")
+          git clone --depth=1 "$URL" /tmp/hanzi
+          python3 -c '
+          import json
+          out = {}
+          with open("/tmp/hanzi/graphics.txt", "r", encoding="utf-8") as f:
+              for line in f:
+                  if not line.strip(): continue
+                  obj = json.loads(line)
+                  ch = obj.get("character", "")
+                  if len(ch) == 1 and 0x4E00 <= ord(ch) <= 0x9FFF:
+                      out[ch] = obj.get("strokes", [])
+          with open("Resources/hanzi_strokes.json", "w", encoding="utf-8") as w:
+              json.dump(out, w, ensure_ascii=False, separators=(",", ":"))
+          '
+
       - name: Install XcodeGen & Generate Project
         script: |
           brew install xcodegen
