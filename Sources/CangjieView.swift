@@ -128,16 +128,14 @@ struct CangjieSheet: View {
                 if results.indices.contains(selectedIdx) {
                     let entry = results[selectedIdx]
                     let codes = Array(entry.code.uppercased())
-                    // 高對比鮮艷五色（深色淺色模式均清晰奪目）
                     let palette: [Color] = [
-                        Color(red: 1.0, green: 0.82, blue: 0.05), // 1: 亮金黃
-                        Color(red: 1.0, green: 0.45, blue: 0.15), // 2: 活力橙
-                        Color(red: 0.15, green: 0.72, blue: 1.0), // 3: 亮天藍
-                        Color(red: 0.20, green: 0.84, blue: 0.45), // 4: 翡翠綠
-                        Color(red: 0.78, green: 0.35, blue: 1.0)  // 5: 霓虹紫
+                        Color(red: 1.0, green: 0.82, blue: 0.05),
+                        Color(red: 1.0, green: 0.45, blue: 0.15),
+                        Color(red: 0.15, green: 0.72, blue: 1.0),
+                        Color(red: 0.20, green: 0.84, blue: 0.45),
+                        Color(red: 0.78, green: 0.35, blue: 1.0)
                     ]
                     let hasVector = HanziStrokeStore.shared.strokes(for: entry.char) != nil
-
                     VStack(spacing: 12) {
                         ColoredHanziView(
                             char: entry.char,
@@ -154,7 +152,6 @@ struct CangjieSheet: View {
                         Text(hasVector ? "✨ 逐筆向量智能分色（對應下方 1–\(codes.count) 碼）" : (splitHorizontal ? "↔ 左右分色（點擊切換）" : "↕ 上下分色（點擊切換）"))
                             .font(.caption2).foregroundColor(.secondary)
 
-                        // 1–5 碼鮮艷色標 ＋ 對應輔助字根列
                         HStack(spacing: 8) {
                             ForEach(0..<codes.count, id: \.self) { idx in
                                 let ch = codes[idx]
@@ -185,13 +182,15 @@ struct CangjieSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: false)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                     .padding(.horizontal)
                 }
                 Spacer()
             }
         }
     }
+
     private var quizView: some View {
         let targetWord = quizBank[quizIndex % quizBank.count]
         let targetChar = String(targetWord.first ?? "香")
@@ -204,9 +203,7 @@ struct CangjieSheet: View {
             return fullCode
         }()
         let maxSlots = isSuchengMode ? 2 : 5
-
         return VStack(spacing: 8) {
-            // 頂部：倉頡/速成切換 ＋ 計分與計時器
             HStack(spacing: 8) {
                 Picker("", selection: $isSuchengMode) {
                     Text("倉頡").tag(false)
@@ -222,7 +219,6 @@ struct CangjieSheet: View {
                 scoreBox(title: "答對", value: "\(correctCount)", color: .green)
                 scoreBox(title: "錯誤", value: "\(wrongCount)", color: .red)
 
-                // 限時挑戰按鈕（關閉 / 60s / 120s）
                 Menu {
                     Button("自由練習（不限時）") { timerDuration = 0; isTimerRunning = false }
                     Button("⏱️ 1 分鐘極速挑戰") { startTimedChallenge(seconds: 60) }
@@ -236,12 +232,11 @@ struct CangjieSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
-                    .liquidGlassCard(cornerRadius: 12, interactive: true)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
             .padding(.horizontal)
 
-            // 大字題目與逐碼提示卡
             VStack(spacing: 8) {
                 Text(targetChar)
                     .font(.system(size: 72, weight: .bold))
@@ -276,12 +271,11 @@ struct CangjieSheet: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .liquidGlassCard(cornerRadius: 20, interactive: false)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
             .padding(.horizontal)
-
             Spacer(minLength: 0)
 
-            // 1:1 還原 Apple 原生鍵盤尺寸與按鍵比例（三種顯示模式原地切換，零彈跳）
             appleNativeStyleKeyboard(expectedCode: expectedCode, maxSlots: maxSlots)
         }
     }
@@ -303,32 +297,28 @@ struct CangjieSheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
-        .liquidGlassCard(cornerRadius: 12, interactive: false)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    // MARK: - 1:1 Apple 原生佈局鍵盤（第1行10鍵、第2行9鍵內縮、第3行 Z(重)開頭7鍵、第4行原生功能列）
     private func appleNativeStyleKeyboard(expectedCode: String, maxSlots: Int) -> some View {
         let row1: [Character] = ["Q","W","E","R","T","Y","U","I","O","P"]
         let row2: [Character] = ["A","S","D","F","G","H","J","K","L"]
         let row3: [Character] = ["Z","X","C","V","B","N","M"]
 
         return VStack(spacing: 8) {
-            // 第 1 行：10 鍵滿寬
             HStack(spacing: 5) {
                 ForEach(row1, id: \.self) { key in
                     nativeKeyButton(key: key, maxSlots: maxSlots)
                 }
             }
 
-            // 第 2 行：9 鍵左右各內縮半鍵寬（還原 iOS 原生手感）
             HStack(spacing: 5) {
                 ForEach(row2, id: \.self) { key in
                     nativeKeyButton(key: key, maxSlots: maxSlots)
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, 14)
 
-            // 第 3 行：左模式切換鍵（Shift位）＋ Z(重) X(難) C V B N M ＋ 右退格鍵
             HStack(spacing: 5) {
                 Button {
                     keyboardDisplayMode = (keyboardDisplayMode + 1) % 3
@@ -336,7 +326,8 @@ struct CangjieSheet: View {
                 } label: {
                     Text(keyboardDisplayMode == 0 ? "倉" : (keyboardDisplayMode == 1 ? "倉/A" : "ABC"))
                         .font(.system(size: 12, weight: .bold))
-                        .frame(width: 42, height: 44)
+                        .frame(minWidth: 40, maxWidth: 56)
+                        .frame(height: 44)
                         .background(Color(.systemGray4))
                         .foregroundColor(.primary)
                         .cornerRadius(6)
@@ -352,14 +343,13 @@ struct CangjieSheet: View {
                 } label: {
                     Image(systemName: "delete.left")
                         .font(.system(size: 16, weight: .medium))
-                        .frame(width: 42, height: 44)
+                        .frame(minWidth: 40, maxWidth: 56)
+                        .frame(height: 44)
                         .background(Color(.systemGray4))
                         .foregroundColor(.primary)
                         .cornerRadius(6)
                 }
             }
-
-            // 第 4 行：原生底部功能列（左：逐碼提示 / 字根表；中：超闊出字鍵；右：跳過 Pass）
             HStack(spacing: 6) {
                 Button {
                     let expLen = max(1, expectedCode.count)
@@ -368,7 +358,8 @@ struct CangjieSheet: View {
                 } label: {
                     Text("提示")
                         .font(.system(size: 14, weight: .semibold))
-                        .frame(width: 54, height: 42)
+                        .frame(minWidth: 50, maxWidth: 72)
+                        .frame(height: 42)
                         .background(Color(.systemGray4))
                         .foregroundColor(.primary)
                         .cornerRadius(6)
@@ -377,7 +368,8 @@ struct CangjieSheet: View {
                 Button { showCheatSheet = true } label: {
                     Image(systemName: "tablecells")
                         .font(.system(size: 16, weight: .medium))
-                        .frame(width: 44, height: 42)
+                        .frame(minWidth: 42, maxWidth: 60)
+                        .frame(height: 42)
                         .background(Color(.systemGray4))
                         .foregroundColor(.primary)
                         .cornerRadius(6)
@@ -402,7 +394,8 @@ struct CangjieSheet: View {
                 } label: {
                     Text("Pass")
                         .font(.system(size: 14, weight: .bold))
-                        .frame(width: 68, height: 42)
+                        .frame(minWidth: 62, maxWidth: 84)
+                        .frame(height: 42)
                         .background(Color.accentColor)
                         .foregroundColor(.white)
                         .cornerRadius(6)
@@ -481,9 +474,9 @@ struct CangjieSheet: View {
         )
     }
 }
-// MARK: - 3. 四大分類顏色字根貓紙總表（補齊全部漏網字形 ＋ 輔助字形 / 例字一鍵切換）
+
 struct CangjieRootChartView: View {
-    @State private var chartMode = 0 // 0: 輔助字形（第5張圖）, 1: 常用例字與字根位置（第6張圖）
+    @State private var chartMode = 0
 
     struct RootItem: Identifiable {
         let id = UUID()
@@ -499,7 +492,6 @@ struct CangjieRootChartView: View {
         let color: Color
         let items: [RootItem]
     }
-
     private let categories: [RootCategory] = [
         RootCategory(name: "哲理類", color: .purple, items: [
             RootItem(key: "A", main: "日", aux: "曰 罒", examples: "巴 旦"),
@@ -571,7 +563,8 @@ struct CangjieRootChartView: View {
 
                                         Text(chartMode == 0 ? item.aux : item.examples)
                                             .font(.subheadline)
-                                            .padding(.horizontal, 8).padding(.vertical, 4)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .background(cat.color.opacity(0.14))
                                             .cornerRadius(6)
@@ -581,7 +574,11 @@ struct CangjieRootChartView: View {
                             .padding(8)
                         }
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .liquidGlassCard(cornerRadius: 14, interactive: false)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                        )
                     }
                 }
                 .padding(.horizontal)

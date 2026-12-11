@@ -71,7 +71,6 @@ enum AIPhotoCleanerEngine {
         return groups
     }
 }
-
 struct AICleanerSheet: View {
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
@@ -99,7 +98,11 @@ struct AICleanerSheet: View {
             .liquidAmbientBackground()
             .navigationTitle(isEN ? "AI Smart Photo Cleaner" : "✨ AI 相似連拍清理")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
             .onAppear { if groups.isEmpty { startScan() } }
         }
     }
@@ -153,7 +156,8 @@ struct AICleanerSheet: View {
     private func groupCardView(_ grp: SimilarPhotoGroup) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(isEN ? "Similar Group (\(grp.items.count) photos)" : "相似連拍組（共 \(grp.items.count) 張）")
-                .font(.caption.bold()).foregroundColor(.secondary)
+                .font(.caption.bold())
+                .foregroundColor(.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(grp.items) { item in
@@ -163,14 +167,18 @@ struct AICleanerSheet: View {
             }
         }
         .padding(12)
-        .liquidGlassCard(cornerRadius: 18, interactive: false)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 
     private func photoThumbnailCard(item: MediaItem, isBest: Bool) -> some View {
         let isChecked = checkedIDs.contains(item.id)
         let borderColor: Color = isBest ? .green : (isChecked ? .red : .clear)
         return ZStack(alignment: .topTrailing) {
-MediaThumbnailCell(item: item, isSelected: false)
+            MediaThumbnailCell(item: item, isSelected: false)
                 .frame(width: 96, height: 112)
                 .cornerRadius(12)
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2.5))
@@ -181,15 +189,23 @@ MediaThumbnailCell(item: item, isSelected: false)
             if isBest {
                 Text("✨ 最佳")
                     .font(.system(size: 10, weight: .bold))
-                    .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Color.green).foregroundColor(.white).clipShape(Capsule())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(Color.green)
+                    .foregroundColor(.white)
+                    .clipShape(Capsule())
                     .padding(5)
             } else {
                 Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                    .font(.title3).foregroundColor(isChecked ? .red : .white)
-                    .shadow(radius: 2).padding(6)
+                    .font(.title3)
+                    .foregroundColor(isChecked ? .red : .white)
+                    .shadow(radius: 2)
+                    .padding(6)
             }
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(isBest ? "最佳推薦相片，\(item.filename)" : "\(item.filename)，\(isChecked ? "已勾選清理" : "未勾選")")
+        .accessibilityAddTraits(isChecked ? .isSelected : [])
     }
 
     private func startScan() {

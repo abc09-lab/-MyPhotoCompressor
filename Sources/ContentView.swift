@@ -1,5 +1,6 @@
 import SwiftUI
 import Photos
+
 struct ContentView: View {
     @StateObject private var vm = AppViewModel()
     @AppStorage("appLanguage") private var appLang: AppLang = .zh
@@ -24,8 +25,12 @@ struct ContentView: View {
     @State private var videoCodec: VideoCodecOption = .hevc
     @State private var targetMbps: Double = 0
     @State private var origActionMode: OriginalActionMode = .moveToFiles
+
     private var t: L10n { L10n(lang: appLang) }
-    private var availableFormats: [String] { ["全部格式"] + Set(vm.allItems.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted() }
+    private var availableFormats: [String] {
+        ["全部格式"] + Set(vm.allItems.map { $0.formatExtension.uppercased() }).filter { !$0.isEmpty }.sorted()
+    }
+
     private var filteredAndSortedItems: [MediaItem] {
         vm.allItems.filter { item in
             item.fileSize >= minSizeFilter.minBytes &&
@@ -40,25 +45,49 @@ struct ContentView: View {
                 : (sortOrder == .descending ? a.creationDate > b.creationDate : a.creationDate < b.creationDate)
         }
     }
+
     var body: some View {
         TabView(selection: $selectedTab) {
-            compressTabView.tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }.tag(0)
-            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en).tabItem { Label(appLang == .en ? "Archive" : "解壓打包", systemImage: "doc.zipper") }.tag(1)
+            compressTabView
+                .tabItem { Label(appLang == .en ? "Compress" : "壓縮清理", systemImage: "arrow.down.right.and.arrow.up.left") }
+                .tag(0)
+            ArchiveCenterSheet(selectedItems: vm.selectedItemsList, isEN: appLang == .en)
+                .tabItem { Label(appLang == .en ? "Archive" : "解壓打包", systemImage: "doc.zipper") }
+                .tag(1)
             ToolboxTabView(vm: vm, isEN: appLang == .en, onOpenBrowser: openBrowser) { newAssetId in
                 selectedTab = 0
                 vm.loadPhotoLibrary(force: true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     vm.selectedIDs = [newAssetId]
                 }
-            }.tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }.tag(2)
+            }
+            .tabItem { Label(appLang == .en ? "Toolbox" : "工具箱", systemImage: "wand.and.stars") }
+            .tag(2)
         }
-        .onChange(of: selectedTab) { newTab in
+        .onChange(of: selectedTab) { _, _ in
             if vm.isProcessing { selectedTab = 0 }
         }
         .sheet(isPresented: $showPickerSheet) {
-            MediaBrowserSheet(selectedIDs: $vm.selectedIDs, isLoading: $vm.isLoadingLibrary, searchText: $searchText, mediaTypeFilter: $mediaTypeFilter, sourceFilter: $sourceFilter, selectedAlbum: $selectedAlbum, formatFilter: $formatFilter, minSizeFilter: $minSizeFilter, sortField: $sortField, sortOrder: $sortOrder, albums: vm.albums, availableFormats: availableFormats, filteredItems: filteredAndSortedItems, onReload: { vm.loadPhotoLibrary(force: true) })
+            MediaBrowserSheet(
+                selectedIDs: $vm.selectedIDs,
+                isLoading: $vm.isLoadingLibrary,
+                searchText: $searchText,
+                mediaTypeFilter: $mediaTypeFilter,
+                sourceFilter: $sourceFilter,
+                selectedAlbum: $selectedAlbum,
+                formatFilter: $formatFilter,
+                minSizeFilter: $minSizeFilter,
+                sortField: $sortField,
+                sortOrder: $sortOrder,
+                albums: vm.albums,
+                availableFormats: availableFormats,
+                filteredItems: filteredAndSortedItems,
+                onReload: { vm.loadPhotoLibrary(force: true) }
+            )
         }
-        .sheet(isPresented: $showGuideSheet) { GuideAndUpdateSheet() }
+        .sheet(isPresented: $showGuideSheet) {
+            GuideAndUpdateSheet()
+        }
         .sheet(isPresented: $showCompareSheet) {
             if let sample = vm.selectedItemsList.first(where: { !$0.isVideo }) {
                 ComparePreviewSheet(item: sample, format: photoFormat, quality: photoQuality, scale: photoScale)
@@ -70,7 +99,9 @@ struct ContentView: View {
         .onAppear {
             cleanTempDirectory()
             PHPhotoLibrary.requestAuthorization(for: .readWrite) { status in
-                if (status == .authorized || status == .limited) && vm.allItems.isEmpty { Task { @MainActor in vm.loadPhotoLibrary() } }
+                if (status == .authorized || status == .limited) && vm.allItems.isEmpty {
+                    Task { @MainActor in vm.loadPhotoLibrary() }
+                }
             }
         }
         .alert(appLang == .en ? "Notice" : "處理提示", isPresented: Binding(
@@ -102,30 +133,51 @@ struct ContentView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(vm.selectedIDs.isEmpty ? t.openBrowser : t.selectedCount(vm.selectedIDs.count)).font(.title3.bold())
+                                Text(vm.selectedIDs.isEmpty ? t.openBrowser : t.selectedCount(vm.selectedIDs.count))
+                                    .font(.title3.bold())
                                 Text(vm.selectedIDs.isEmpty ? (appLang == .en ? "Tap to scan & batch select" : "點擊前往相簿篩選大檔案") : "\(t.selectedSizeLabel) \(ByteCountFormatter.string(fromByteCount: vm.selectedTotalSize, countStyle: .file))")
-                                    .font(.subheadline).foregroundColor(vm.selectedIDs.isEmpty ? .secondary : .orange)
+                                    .font(.subheadline)
+                                    .foregroundColor(vm.selectedIDs.isEmpty ? .secondary : .orange)
                             }
                             Spacer()
                             Button(action: openBrowser) {
-                                Image(systemName: "plus.circle.fill").font(.system(size: 34)).foregroundColor(.accentColor)
-                            }.buttonStyle(LiquidSpringButtonStyle())
+                                Image(systemName: "plus.circle.fill")
+                                    .font(.system(size: 34))
+                                    .foregroundColor(.accentColor)
+                            }
+                            .buttonStyle(LiquidSpringButtonStyle())
+                            .accessibilityLabel(t.openBrowser)
                         }
                         if !vm.selectedIDs.isEmpty {
                             HStack(spacing: 8) {
-                                Text(vm.selectedFormatBadge).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4).background(Color.blue.opacity(0.15)).foregroundColor(.blue).cornerRadius(6)
+                                Text(vm.selectedFormatBadge)
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(Color.blue.opacity(0.15))
+                                    .foregroundColor(.blue)
+                                    .cornerRadius(6)
                                 if vm.selectedItemsList.contains(where: { !$0.isVideo }) {
                                     Button { showCompareSheet = true } label: {
-                                        Label(appLang == .en ? "Compare" : "畫質對比", systemImage: "rectangle.split.2x1").font(.caption.bold()).padding(.horizontal, 10).padding(.vertical, 4).background(Color.purple.opacity(0.15)).foregroundColor(.purple).cornerRadius(6)
-                                    }.buttonStyle(LiquidSpringButtonStyle())
+                                        Label(appLang == .en ? "Compare" : "畫質對比", systemImage: "rectangle.split.2x1")
+                                            .font(.caption.bold())
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 4)
+                                            .background(Color.purple.opacity(0.15))
+                                            .foregroundColor(.purple)
+                                            .cornerRadius(6)
+                                    }
+                                    .buttonStyle(LiquidSpringButtonStyle())
                                 }
                                 Spacer()
-                                Button(t.clearSelection, role: .destructive) { vm.selectedIDs.removeAll() }.font(.caption.bold())
+                                Button(t.clearSelection, role: .destructive) { vm.selectedIDs.removeAll() }
+                                    .font(.caption.bold())
                             }
                         }
                     }
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 20, interactive: true)
+
                     // ✨ AI 智能篩選相似連拍相
                     Button {
                         if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
@@ -152,7 +204,7 @@ struct ContentView: View {
                         .liquidGlassCard(cornerRadius: 18, interactive: true)
                     }
                     .buttonStyle(LiquidSpringButtonStyle())
-                    // 2. 一鍵情境預設液態玻璃膠囊
+                    // 2. 一鍵情境預設膠囊
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
                             presetChip(appLang == .en ? "💎 Light (85%)" : "💎 無感微壓", color: .blue) { photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0 }
@@ -160,7 +212,8 @@ struct ContentView: View {
                             presetChip(appLang == .en ? "🚀 Max Save" : "🚀 極限清位", color: .orange) { photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true }
                         }
                     }
-                    // 3. 相片與影片微調液態玻璃卡片
+
+                    // 3. 相片與影片微調卡片（標準系統材質內容層）
                     VStack(alignment: .leading, spacing: 14) {
                         Text(t.sec2Title).font(.headline)
                         Picker(t.outputFormat, selection: $photoFormat) { ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
@@ -184,11 +237,14 @@ struct ContentView: View {
                         Picker(appLang == .en ? "Original Action" : "原檔處理", selection: $origActionMode) { ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
                     }
                     .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: false)
-                }.padding(.horizontal).padding(.bottom, 110)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 110)
             }
-            .liquidAmbientBackground()
             .allowsHitTesting(!vm.isProcessing)
+            .liquidAmbientBackground()
             .navigationTitle(t.appTitle)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -203,6 +259,7 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) { bottomActionBar }
         }
     }
+
     private func presetChip(_ title: String, color: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.caption.bold()).padding(.horizontal, 14).padding(.vertical, 8)
@@ -210,9 +267,11 @@ struct ContentView: View {
                 .liquidGlassCapsule(interactive: true)
         }.buttonStyle(LiquidSpringButtonStyle())
     }
+
     private var isDestructiveMode: Bool {
         origActionMode.rawValue.contains("刪") || origActionMode.rawValue.lowercased().contains("delete")
     }
+
     private var bottomActionBar: some View {
         VStack(spacing: 6) {
             if !vm.progressText.isEmpty || vm.savedBytes > 0 || vm.isProcessing {
@@ -265,6 +324,7 @@ struct ContentView: View {
         .liquidGlassCard(cornerRadius: 22, interactive: true)
         .padding(.horizontal, 12).padding(.bottom, 4)
     }
+
     private func runCompression() {
         vm.startBatchCompression(
             photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale,

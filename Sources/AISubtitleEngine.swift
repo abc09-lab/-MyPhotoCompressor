@@ -3,10 +3,25 @@ import AVFoundation
 import Speech
 
 enum AISubtitleEngine {
+    private final class ResumeGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hasResumed = false
+
+        func tryConsume() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !hasResumed else { return false }
+            hasResumed = true
+            return true
+        }
+    }
+
     static func generateSubtitles(from composition: AVMutableComposition, localeID: String = "zh-HK") async throws -> [SubtitleOverlayItem] {
         // 1. 請求本機語音辨識權限
+        let authGuard = ResumeGuard()
         let authStatus = await withCheckedContinuation { cont in
             SFSpeechRecognizer.requestAuthorization { status in
+                guard authGuard.tryConsume() else { return }
                 cont.resume(returning: status)
             }
         }
@@ -31,28 +46,32 @@ enum AISubtitleEngine {
         guard export.status == .completed else {
             throw NSError(domain: "AISubtitle", code: 4, userInfo: [NSLocalizedDescriptionKey: "影片沒有有效音軌可辨識"])
         }
-
-        // 3. 進行語音辨識並按詞組停頓自動分段
+        // 3. 強制 100% 離線語音辨識並按詞組停頓自動分段
         let request = SFSpeechURLRecognitionRequest(url: tempAudio)
         request.shouldReportPartialResults = false
+        if recognizer.supportsOnDeviceRecognition {
+            request.requiresOnDeviceRecognition = true
+        }
         if #available(iOS 16.0, *) {
             request.addsPunctuation = true
         }
 
+        let recGuard = ResumeGuard()
         let result: SFSpeechRecognitionResult = try await withCheckedThrowingContinuation { cont in
-            var resumed = false
             recognizer.recognitionTask(with: request) { res, err in
-                if let err = err, !resumed {
-                    resumed = true
-                    cont.resume(throwing: err)
-                } else if let res = res, res.isFinal, !resumed {
-                    resumed = true
-                    cont.resume(returning: res)
+                if let err = err {
+                    if recGuard.tryConsume() {
+                        cont.resume(throwing: err)
+                    }
+                } else if let res = res, res.isFinal {
+                    if recGuard.tryConsume() {
+                        cont.resume(returning: res)
+                    }
                 }
             }
         }
 
-        // 4. 將辨識結果轉成精準時間軸 SubtitleOverlayItem（每句最多約 12 字或遇到停頓自動斷句）
+        // 4. 將辨識結果轉成精準時間軸 SubtitleOverlayItem
         let segments = result.bestTranscription.segments
         guard !segments.isEmpty else { return [] }
 

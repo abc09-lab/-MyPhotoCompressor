@@ -10,10 +10,10 @@ struct ToastOverlay: ViewModifier {
         ZStack {
             content
             if show {
-                Text(message).font(.subheadline.bold())
+                                Text(message).font(.subheadline.bold())
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .foregroundColor(.white)
-                    .liquidGlassCapsule(interactive: false)
+                    .background(Color.black.opacity(0.82), in: Capsule())
                     .transition(.scale(scale: 0.85).combined(with: .opacity))
                     .onAppear {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -735,7 +735,8 @@ struct VideoClipSheet: View {
             }
         }
         .padding(11)
-        .liquidGlassCard(cornerRadius:16,interactive:true)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 1))
     }
     
     private func recordHistory() {

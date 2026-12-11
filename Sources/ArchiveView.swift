@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+
 struct ArchiveCenterSheet: View {
     @Environment(\.dismiss) var dismiss
     let selectedItems: [MediaItem]
@@ -9,11 +10,12 @@ struct ArchiveCenterSheet: View {
     @State private var zipFileName = "Photos_Backup"
     @State private var isWorking = false
     @State private var shareURL: URL?
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // 1. 解壓縮液態玻璃卡
+                    // 1. 解壓縮卡片
                     VStack(alignment: .leading, spacing: 12) {
                         Text(isEN ? "1. Extract Archive to Files App" : "1. 匯入並解壓縮檔案（自動存至檔案 App）")
                             .font(.headline)
@@ -35,13 +37,15 @@ struct ArchiveCenterSheet: View {
                         }
                         .buttonStyle(LiquidSpringButtonStyle())
                         .disabled(isWorking)
+
                         Text(statusText)
                             .font(.footnote)
                             .foregroundColor(.secondary)
                     }
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 20, interactive: true)
-                    // 2. 無損打包 ZIP 液態玻璃卡
+
+                    // 2. 無損打包 ZIP 卡片
                     VStack(alignment: .leading, spacing: 12) {
                         Text(isEN ? "2. Pack Selected Photos/Videos to ZIP" : "2. 將已選相片/影片無損打包成 ZIP")
                             .font(.headline)
@@ -73,8 +77,9 @@ struct ArchiveCenterSheet: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .liquidGlassCapsule(interactive: true)
+                                .background(Color.green.opacity(0.15))
                                 .foregroundColor(.green)
+                                .cornerRadius(14)
                             }
                             .buttonStyle(LiquidSpringButtonStyle())
                         }
@@ -87,7 +92,9 @@ struct ArchiveCenterSheet: View {
             .liquidAmbientBackground()
             .navigationTitle(isEN ? "Unzip & ZIP Packer" : "全能解壓縮與打包")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
             }
             .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.archive, .zip, .gzip, .bz2, .data], allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first {
@@ -96,6 +103,7 @@ struct ArchiveCenterSheet: View {
             }
         }
     }
+
     private func extractFile(_ url: URL) {
         isWorking = true
         statusText = isEN ? "Extracting..." : "正在解壓縮中..."
@@ -114,6 +122,7 @@ struct ArchiveCenterSheet: View {
             }
         }
     }
+
     private func packSelected() {
         isWorking = true
         statusText = isEN ? "Packing..." : "正在打包原始檔案..."

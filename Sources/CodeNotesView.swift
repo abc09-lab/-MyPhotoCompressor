@@ -21,35 +21,51 @@ struct CodeNotesSheet: View {
                 VStack(spacing: 8) {
                     HStack {
                         TextField("檔名 (.txt / .swift / .md)", text: $filename)
-                            .textFieldStyle(.roundedBorder).font(.caption)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
                         Button(isEN ? "Open" : "打開檔案") { showImporter = true }
-                            .font(.caption.bold()).buttonStyle(.bordered)
+                            .font(.caption.bold())
+                            .buttonStyle(.bordered)
                         Button(isEN ? "Save" : "儲存") { saveToFiles() }
-                            .font(.caption.bold()).buttonStyle(.borderedProminent)
+                            .font(.caption.bold())
+                            .buttonStyle(.borderedProminent)
                     }
 
                     HStack {
-                        TextField(isEN ? "Find" : "尋找文字", text: $findText).textFieldStyle(.roundedBorder).font(.caption)
-                        TextField(isEN ? "Replace" : "取代為", text: $replaceText).textFieldStyle(.roundedBorder).font(.caption)
+                        TextField(isEN ? "Find" : "尋找文字", text: $findText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                        TextField(isEN ? "Replace" : "取代為", text: $replaceText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
                         Button(isEN ? "Replace All" : "全部取代") {
-                            if !findText.isEmpty { content = content.replacingOccurrences(of: findText, with: replaceText) }
-                        }.font(.caption.bold())
+                            if !findText.isEmpty {
+                                content = content.replacingOccurrences(of: findText, with: replaceText)
+                            }
+                        }
+                        .font(.caption.bold())
                     }
                 }
                 .padding(10)
                 .liquidGlassCard(cornerRadius: 16, interactive: true)
                 .padding(.horizontal, 10)
                 .padding(.top, 4)
-
-                // 代碼編輯主區（玻璃框包裹）
+                // 代碼編輯主區（標準系統材質內容層）
                 HStack(alignment: .top, spacing: 0) {
                     ScrollView {
                         VStack(alignment: .trailing, spacing: 0) {
                             ForEach(1...lineCount, id: \.self) { num in
-                                Text("\(num)").font(.system(size: 13, design: .monospaced)).foregroundColor(.secondary).frame(height: 20)
+                                Text("\(num)")
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                                    .frame(height: 20)
                             }
-                        }.padding(.vertical, 8).padding(.horizontal, 6)
-                    }.frame(width: 38).background(Color.primary.opacity(0.04))
+                        }
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                    }
+                    .frame(width: 38)
+                    .background(Color.primary.opacity(0.04))
 
                     TextEditor(text: $content)
                         .font(.system(size: 14, design: .monospaced))
@@ -57,26 +73,36 @@ struct CodeNotesSheet: View {
                         .autocapitalization(.none)
                         .disableAutocorrection(true)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .liquidGlassCard(cornerRadius: 16, interactive: false)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+                )
                 .padding(.horizontal, 10)
 
-                // 底部懸浮玻璃狀態膠囊
+                // 底部純文字狀態列
                 HStack {
                     Text(isEN ? "Lines: \(lineCount) • Chars: \(content.count)" : "行數：\(lineCount) • 字數：\(content.count)")
-                        .font(.caption2.bold()).foregroundColor(.secondary)
+                        .font(.caption2.bold())
+                        .foregroundColor(.secondary)
                     Spacer()
-                    if !statusText.isEmpty { Text(statusText).font(.caption2.bold()).foregroundColor(.green) }
+                    if !statusText.isEmpty {
+                        Text(statusText)
+                            .font(.caption2.bold())
+                            .foregroundColor(.green)
+                    }
                 }
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .liquidGlassCapsule(interactive: false)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
             }
             .liquidAmbientBackground()
             .navigationTitle(isEN ? "Text & Code Editor" : "純文字與代碼筆記")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.plainText, .sourceCode, .json, .data]) { res in
                 if case .success(let url) = res { loadFromFile(url) }
             }
@@ -95,7 +121,9 @@ struct CodeNotesSheet: View {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         if let txt = try? String(contentsOf: url, encoding: .utf8) {
-            content = txt; filename = url.lastPathComponent; statusText = "✅ 已載入"
+            content = txt
+            filename = url.lastPathComponent
+            statusText = "✅ 已載入"
         }
     }
 }

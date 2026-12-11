@@ -3,6 +3,7 @@ import SwiftUI
 // MARK: - 1. 動態流光折射背景（專為 Liquid Glass 打造）
 struct LiquidAmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var animate = false
 
     var body: some View {
@@ -49,33 +50,42 @@ struct LiquidAmbientBackground: View {
             .ignoresSafeArea()
         }
         .onAppear {
+            guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 8.5).repeatForever(autoreverses: true)) {
                 animate = true
             }
         }
     }
 }
-
 // MARK: - 2. 液態玻璃卡片與膠囊修飾器
 struct LiquidGlassCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let interactive: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .background(
+                reduceTransparency
+                    ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
+                    : AnyShapeStyle(.ultraThinMaterial),
+                in: shape
+            )
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(
+                shape.stroke(
                     LinearGradient(
-                        colors: scheme == .dark
-                            ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
-                            : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)],
+                        colors: contrast == .increased
+                            ? [Color.primary.opacity(0.45), Color.primary.opacity(0.25)]
+                            : (scheme == .dark
+                                ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
+                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)]),
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 1
+                    lineWidth: contrast == .increased ? 1.5 : 1
                 )
             )
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 12, x: 0, y: 6)
@@ -85,34 +95,46 @@ struct LiquidGlassCardModifier: ViewModifier {
 struct LiquidGlassCapsuleModifier: ViewModifier {
     let interactive: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
         content
-            .background(.ultraThinMaterial, in: Capsule())
+            .background(
+                reduceTransparency
+                    ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
+                    : AnyShapeStyle(.ultraThinMaterial),
+                in: Capsule()
+            )
             .overlay(
-                Capsule()
-                    .stroke(
-                        LinearGradient(
-                            colors: scheme == .dark
+                Capsule().stroke(
+                    LinearGradient(
+                        colors: contrast == .increased
+                            ? [Color.primary.opacity(0.45), Color.primary.opacity(0.25)]
+                            : (scheme == .dark
                                 ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
-                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
+                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)]),
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: contrast == .increased ? 1.5 : 1
+                )
             )
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.05), radius: 8, x: 0, y: 4)
     }
 }
-
 // MARK: - 3. 水滴彈性按鈕樣式
 struct LiquidSpringButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
             .opacity(configuration.isPressed ? 0.9 : 1.0)
-            .animation(.spring(response: 0.28, dampingFraction: 0.68), value: configuration.isPressed)
+            .animation(
+                reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.68),
+                value: configuration.isPressed
+            )
     }
 }
 
@@ -123,6 +145,7 @@ struct LiquidSlideToConfirm: View {
     let accentColor: Color
     let onConfirm: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dragOffset: CGFloat = 0
     @State private var confirmed = false
 
@@ -162,14 +185,14 @@ struct LiquidSlideToConfirm: View {
                                 if dragOffset > maxDrag * 0.82 {
                                     confirmed = true
                                     UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    withAnimation(.spring()) { dragOffset = maxDrag }
+                                    withAnimation(reduceMotion ? nil : .spring()) { dragOffset = maxDrag }
                                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
                                         onConfirm()
                                         dragOffset = 0
                                         confirmed = false
                                     }
                                 } else {
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) {
+                                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7)) {
                                         dragOffset = 0
                                     }
                                 }

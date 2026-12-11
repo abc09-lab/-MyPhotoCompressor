@@ -139,7 +139,6 @@ struct AudioExtractSheet: View {
         }
     }
 }
-
 struct OCRScannerSheet: View {
     let photo: MediaItem?, isEN: Bool
     @Environment(\.dismiss) private var dismiss
@@ -147,9 +146,19 @@ struct OCRScannerSheet: View {
     var body: some View {
         NavigationStack {
             VStack {
-                TextEditor(text: $text).padding(8).liquidGlassCard(cornerRadius: 14, interactive: false).padding()
-                Button(isEN ? "Copy Text" : "一鍵複製文字") { UIPasteboard.general.string = text }.buttonStyle(.borderedProminent).padding(.bottom)
-            }.navigationTitle(isEN ? "Offline OCR" : "離線掃字")
+                TextEditor(text: $text)
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                    .padding()
+                Button(isEN ? "Copy Text" : "一鍵複製文字") {
+                    UIPasteboard.general.string = text
+                }
+                .buttonStyle(.borderedProminent)
+                .padding(.bottom)
+            }
+            .navigationTitle(isEN ? "Offline OCR" : "離線掃字")
             .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
             .onAppear {
                 guard let p = photo else { return }
@@ -167,7 +176,7 @@ struct OCRScannerSheet: View {
 struct QRGeneratorSheet: View {
     let isEN: Bool
     @Environment(\.dismiss) private var dismiss
-    @State private var input = "https://github.com"
+    @State private var input = "MyPhotoCompressor"
     var body: some View {
         NavigationStack {
             Form {
@@ -178,7 +187,9 @@ struct QRGeneratorSheet: View {
                         PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: img) }
                     }
                 }
-            }.navigationTitle("QR Code").toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+            }
+            .navigationTitle("QR Code")
+            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
         }
     }
 }

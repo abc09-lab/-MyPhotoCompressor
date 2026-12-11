@@ -4,10 +4,28 @@ import AVFoundation
 import UIKit
 
 enum VideoEditorEngine {
+    private final class ResumeGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hasResumed = false
+
+        func tryConsume() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !hasResumed else { return false }
+            hasResumed = true
+            return true
+        }
+    }
+
     static func loadAVAsset(for asset: PHAsset) async -> AVAsset? {
-        await withCheckedContinuation { cont in
-            let opts = PHVideoRequestOptions(); opts.isNetworkAccessAllowed = true
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
+        let resumeGuard = ResumeGuard()
+        return await withCheckedContinuation { cont in
+            let opts = PHVideoRequestOptions()
+            opts.isNetworkAccessAllowed = true
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
+                guard resumeGuard.tryConsume() else { return }
+                cont.resume(returning: av)
+            }
         }
     }
 

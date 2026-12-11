@@ -4,7 +4,10 @@ import Photos
 struct MediaThumbnailCell: View {
     let item: MediaItem
     let isSelected: Bool
+    var onToggleSelect: (() -> Void)? = nil
+
     @State private var thumbnail: UIImage?
+    @State private var requestID: PHImageRequestID = PHInvalidImageRequestID
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -48,7 +51,7 @@ struct MediaThumbnailCell: View {
 
             VStack {
                 Spacer()
-                HStack(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.filename)
                             .font(.system(size: 9, weight: .medium))
@@ -58,32 +61,78 @@ struct MediaThumbnailCell: View {
                             .opacity(0.85)
                     }
                     .foregroundColor(.white)
+                    .padding(.leading, 6)
+                    .padding(.bottom, 4)
 
-                    Spacer()
+                    Spacer(minLength: 2)
 
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .foregroundColor(isSelected ? .green : .white)
-                        .font(.system(size: 20))
-                        .padding(4)
+                    if let onToggleSelect {
+                        Button(action: onToggleSelect) {
+                            checkmarkBadge
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isSelected ? "取消選取 \(item.filename)" : "選取 \(item.filename)")
+                    } else {
+                        checkmarkBadge
+                    }
                 }
-                .padding(.leading, 4)
-                .padding(.bottom, 2)
-                .background(LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .top, endPoint: .bottom))
+                .background(
+                    LinearGradient(
+                        colors: [.clear, .black.opacity(0.82)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
             }
         }
         .contentShape(Rectangle())
-        .overlay(RoundedRectangle(cornerRadius: 4).stroke(isSelected ? Color.green : Color.clear, lineWidth: 3))
+        .overlay(
+            RoundedRectangle(cornerRadius: 4)
+                .stroke(isSelected ? Color.green : Color.clear, lineWidth: 3)
+        )
         .cornerRadius(4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(item.isVideo ? "影片" : "相片")，\(item.filename)，大小 \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
+        .accessibilityHint("點按選取或取消選取，長按可全螢幕預覽")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .onAppear { loadThumbnail() }
+        .onDisappear { cancelThumbnailRequest() }
+    }
+
+    private var checkmarkBadge: some View {
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .foregroundColor(isSelected ? .green : .white)
+            .font(.system(size: 20, weight: .semibold))
+            .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
+            .frame(width: 36, height: 36)
+            .contentShape(Rectangle())
     }
 
     private func loadThumbnail() {
-        guard thumbnail == nil else { return }
+        guard thumbnail == nil, requestID == PHInvalidImageRequestID else { return }
         let options = PHImageRequestOptions()
         options.deliveryMode = .opportunistic
         options.isNetworkAccessAllowed = true
-        PHImageManager.default().requestImage(for: item.asset, targetSize: CGSize(width: 240, height: 240), contentMode: .aspectFill, options: options) { img, _ in
-            if let img = img { self.thumbnail = img }
+        requestID = PHImageManager.default().requestImage(
+            for: item.asset,
+            targetSize: CGSize(width: 240, height: 240),
+            contentMode: .aspectFill,
+            options: options
+        ) { img, info in
+            if let img = img {
+                self.thumbnail = img
+            }
+            let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+            if !isDegraded {
+                self.requestID = PHInvalidImageRequestID
+            }
+        }
+    }
+
+    private func cancelThumbnailRequest() {
+        if requestID != PHInvalidImageRequestID {
+            PHImageManager.default().cancelImageRequest(requestID)
+            requestID = PHInvalidImageRequestID
         }
     }
 }

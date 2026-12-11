@@ -35,6 +35,19 @@ enum CollageFilterPreset: String, CaseIterable {
 }
 
 enum CollageAndColorEngine {
+    private final class ResumeGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hasResumed = false
+
+        func tryConsume() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !hasResumed else { return false }
+            hasResumed = true
+            return true
+        }
+    }
+
     static func loadImages(from items: [MediaItem], maxPixel: CGFloat = 1600) async -> [UIImage] {
         var imgs: [UIImage] = []
         for item in items where !item.isVideo {
@@ -44,14 +57,18 @@ enum CollageAndColorEngine {
     }
 
     private static func fetchUIImage(for asset: PHAsset, maxPixel: CGFloat) async -> UIImage? {
-        await withCheckedContinuation { cont in
-            let opts = PHImageRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
+        let resumeGuard = ResumeGuard()
+        return await withCheckedContinuation { cont in
+            let opts = PHImageRequestOptions()
+            opts.version = .current
+            opts.isNetworkAccessAllowed = true
+            opts.deliveryMode = .highQualityFormat
             PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: maxPixel, height: maxPixel), contentMode: .aspectFit, options: opts) { img, _ in
+                guard resumeGuard.tryConsume() else { return }
                 cont.resume(returning: img)
             }
         }
     }
-
     static func applyColorAndPreset(to image: UIImage, igFilter: IGFilterStyle = .none, preset: CollageFilterPreset = .none, brightness: Double, contrast: Double, saturation: Double) -> UIImage {
         let baseImg = igFilter == .none ? image : IGFilterEngine.apply(igFilter, to: image)
         guard var ciImg = CIImage(image: baseImg) else { return baseImg }
@@ -132,42 +149,43 @@ enum CollageAndColorEngine {
                     curY += h + sp
                 }
             }
-
         case .horizontalStitch:
-            let targetH = baseUnit * 1.2
-            let innerH = max(40, targetH - margin * 2)
-            let widths = images.map { innerH * ($0.size.width / max(1, $0.size.height)) }
-            let totalW = margin * 2 + widths.reduce(0, +) + CGFloat(max(0, images.count - 1)) * sp
+            let canvasH = baseUnit * 1.2
+            let contentH = max(40, canvasH - margin * 2)
+            let itemWidths = images.map { contentH * ($0.size.width / max(1, $0.size.height)) }
+            let canvasW = margin * 2 + itemWidths.reduce(0, +) + CGFloat(max(0, images.count - 1)) * sp
 
-            return UIGraphicsImageRenderer(size: CGSize(width: totalW, height: targetH)).image { ctx in
-                bgColor.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: targetH))
-                var curX = margin
-                for (idx, img) in images.enumerated() {
-                    let w = widths[idx]
-                    drawImage(img, in: CGRect(x: curX, y: margin, width: w, height: innerH), cornerRadius: rad, fitFull: false, ctx: ctx.cgContext)
-                    curX += w + sp
+            return UIGraphicsImageRenderer(size: CGSize(width: canvasW, height: canvasH)).image { ctx in
+                bgColor.setFill()
+                ctx.fill(CGRect(x: 0, y: 0, width: canvasW, height: canvasH))
+                var offsetX = margin
+                for (index, photo) in images.enumerated() {
+                    let w = itemWidths[index]
+                    drawImage(photo, in: CGRect(x: offsetX, y: margin, width: w, height: contentH), cornerRadius: rad, fitFull: false, ctx: ctx.cgContext)
+                    offsetX += w + sp
                 }
             }
 
         case .nineGridCut:
-            guard let first = images.first else { return nil }
-            let side = baseUnit * 1.8
-            return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
-                drawImage(first, in: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 0, fitFull: false, ctx: ctx.cgContext)
+            guard let leadImage = images.first else { return nil }
+            let gridSide = baseUnit * 1.8
+            return UIGraphicsImageRenderer(size: CGSize(width: gridSide, height: gridSide)).image { ctx in
+                drawImage(leadImage, in: CGRect(x: 0, y: 0, width: gridSide, height: gridSide), cornerRadius: 0, fitFull: false, ctx: ctx.cgContext)
                 if isPreview {
                     bgColor.setStroke()
-                    ctx.cgContext.setLineWidth(max(3, side * 0.012))
-                    for i in 1...2 {
-                        let pos = side * CGFloat(i) / 3.0
-                        ctx.cgContext.move(to: CGPoint(x: pos, y: 0)); ctx.cgContext.addLine(to: CGPoint(x: pos, y: side))
-                        ctx.cgContext.move(to: CGPoint(x: 0, y: pos)); ctx.cgContext.addLine(to: CGPoint(x: side, y: pos))
+                    ctx.cgContext.setLineWidth(max(3, gridSide * 0.012))
+                    for step in 1...2 {
+                        let linePos = gridSide * CGFloat(step) / 3.0
+                        ctx.cgContext.move(to: CGPoint(x: linePos, y: 0))
+                        ctx.cgContext.addLine(to: CGPoint(x: linePos, y: gridSide))
+                        ctx.cgContext.move(to: CGPoint(x: 0, y: linePos))
+                        ctx.cgContext.addLine(to: CGPoint(x: gridSide, y: linePos))
                     }
                     ctx.cgContext.strokePath()
                 }
             }
         }
     }
-
     static func appendPolaroidCaption(_ caption: String, to image: UIImage, bgColor: UIColor, isPreview: Bool) -> UIImage {
         let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return image }

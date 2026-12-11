@@ -5,10 +5,28 @@ import Vision
 import CoreImage.CIFilterBuiltins
 
 enum MediaToolsEngine {
+    private final class ResumeGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hasResumed = false
+
+        func tryConsume() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !hasResumed else { return false }
+            hasResumed = true
+            return true
+        }
+    }
+
     static func extractAudioM4A(from asset: PHAsset, outputName: String) async -> URL? {
+        let resumeGuard = ResumeGuard()
         let avAsset: AVAsset? = await withCheckedContinuation { cont in
-            let opts = PHVideoRequestOptions(); opts.isNetworkAccessAllowed = true
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
+            let opts = PHVideoRequestOptions()
+            opts.isNetworkAccessAllowed = true
+            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in
+                guard resumeGuard.tryConsume() else { return }
+                cont.resume(returning: av)
+            }
         }
         guard let src = avAsset,
               let session = AVAssetExportSession(asset: src, presetName: AVAssetExportPresetAppleM4A),
@@ -24,8 +42,10 @@ enum MediaToolsEngine {
 
     static func recognizeText(from image: UIImage) async -> String {
         guard let cgImage = image.cgImage else { return "" }
+        let resumeGuard = ResumeGuard()
         return await withCheckedContinuation { cont in
             let req = VNRecognizeTextRequest { request, _ in
+                guard resumeGuard.tryConsume() else { return }
                 let obs = request.results as? [VNRecognizedTextObservation] ?? []
                 let text = obs.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
                 cont.resume(returning: text)
@@ -33,7 +53,13 @@ enum MediaToolsEngine {
             req.recognitionLanguages = ["zh-Hant", "zh-Hans", "en-US"]
             req.recognitionLevel = .accurate
             let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
-            try? handler.perform([req])
+            do {
+                try handler.perform([req])
+            } catch {
+                if resumeGuard.tryConsume() {
+                    cont.resume(returning: "")
+                }
+            }
         }
     }
 

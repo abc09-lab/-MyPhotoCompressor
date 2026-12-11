@@ -72,6 +72,7 @@ struct ReelsEditorSheet: View {
                             .background(Color.white.opacity(0.14))
                             .clipShape(Circle())
                     }
+                    .accessibilityLabel("關閉")
 
                     Spacer()
 
@@ -167,6 +168,7 @@ struct ReelsEditorSheet: View {
                             .background(Color.white.opacity(0.14))
                             .clipShape(Circle())
                     }
+                    .accessibilityLabel(isPlaying ? "暫停" : "播放")
 
                     Spacer()
 
@@ -216,7 +218,7 @@ struct ReelsEditorSheet: View {
                         .font(.caption.bold())
                         .padding(.horizontal, 16).padding(.vertical, 8)
                         .foregroundColor(.white)
-                        .liquidGlassCapsule(interactive: false)
+                        .background(Color.black.opacity(0.82), in: Capsule())
                         .padding(.top, 56)
                     Spacer()
                 }

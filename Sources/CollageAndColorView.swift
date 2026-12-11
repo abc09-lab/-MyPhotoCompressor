@@ -57,7 +57,7 @@ struct CollageAndColorSheet: View {
                         Button { showFullScreenPreview = true } label: {
                             Label("全屏預覽", systemImage: "arrow.up.left.and.arrow.down.right")
                                 .font(.caption2.bold()).padding(.horizontal, 10).padding(.vertical, 5)
-                                .foregroundColor(.white).liquidGlassCapsule(interactive: true)
+                                .foregroundColor(.white).background(Color.black.opacity(0.6), in: Capsule())
                         }.padding(8)
                     } else if loadedRawImages.isEmpty {
                         Text("按下方「＋ 加相」或先喺主頁揀相").font(.subheadline).foregroundColor(.secondary)
@@ -119,7 +119,6 @@ struct CollageAndColorSheet: View {
             }
         }
     }
-
     private var photoOrderStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
@@ -130,7 +129,8 @@ struct CollageAndColorSheet: View {
                     }
                     .frame(width: 52, height: 62)
                     .foregroundColor(.accentColor)
-                    .liquidGlassCard(cornerRadius: 12, interactive: true)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                 }
 
                 ForEach(Array(loadedRawImages.enumerated()), id: \.offset) { idx, img in
@@ -166,7 +166,6 @@ struct CollageAndColorSheet: View {
             }.padding(.horizontal, 12).padding(.vertical, 2)
         }
     }
-
     private var layoutControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             if layoutMode == .grid {
@@ -229,7 +228,8 @@ struct CollageAndColorSheet: View {
             }
         }
         .padding(14)
-        .liquidGlassCard(cornerRadius: 18, interactive: false)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 
     private var colorControlsCard: some View {
@@ -254,7 +254,6 @@ struct CollageAndColorSheet: View {
                     }
                 }
             }
-
             VStack(alignment: .leading, spacing: 6) {
                 Text("一鍵調色預設：").font(.caption.bold())
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -295,7 +294,8 @@ struct CollageAndColorSheet: View {
             .font(.caption.bold())
         }
         .padding(14)
-        .liquidGlassCard(cornerRadius: 18, interactive: false)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
     private var exportControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -330,12 +330,15 @@ struct CollageAndColorSheet: View {
                     Label("分享 / AirDrop PDF", systemImage: "square.and.arrow.up")
                         .font(.subheadline.bold())
                         .frame(maxWidth: .infinity).padding(.vertical, 11)
-                        .liquidGlassCapsule(interactive: true)
+                        .background(Color.accentColor.opacity(0.15))
+                        .foregroundColor(.accentColor)
+                        .clipShape(Capsule())
                 }
             }
         }
         .padding(14)
-        .liquidGlassCard(cornerRadius: 18, interactive: true)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 
     private func refreshLivePreview() {

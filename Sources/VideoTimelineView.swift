@@ -228,7 +228,7 @@ struct CapCutTimelineView: View {
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .foregroundColor(.white)
-                        .liquidGlassCapsule(interactive: false)
+                        .background(Color.black.opacity(0.82), in: Capsule())
                         .offset(x: playheadX, y: -32)
                 }
             }

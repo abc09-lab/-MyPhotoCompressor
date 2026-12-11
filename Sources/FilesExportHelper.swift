@@ -2,6 +2,19 @@ import Foundation
 import Photos
 
 enum FilesExportHelper {
+    private final class ResumeGuard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var hasResumed = false
+
+        func tryConsume() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard !hasResumed else { return false }
+            hasResumed = true
+            return true
+        }
+    }
+
     static func exportOriginalToFilesApp(asset: PHAsset) async -> Bool {
         guard let docsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return false }
         let backupDir = docsURL.appendingPathComponent("Originals_Backup", isDirectory: true)
@@ -25,8 +38,10 @@ enum FilesExportHelper {
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = true
 
+        let resumeGuard = ResumeGuard()
         let written: Bool = await withCheckedContinuation { cont in
             PHAssetResourceManager.default().writeData(for: mainRes, toFile: destURL, options: options) { error in
+                guard resumeGuard.tryConsume() else { return }
                 cont.resume(returning: error == nil)
             }
         }
