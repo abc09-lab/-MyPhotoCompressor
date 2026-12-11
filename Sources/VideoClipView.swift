@@ -600,30 +600,32 @@ struct VideoClipSheet: View {
                         .focused($isInputFocused)
                         .submitLabel(.done)
                     Button("加入"){addSubtitle()}
-HStack(spacing: 8) {
-    Picker("", selection: $aiLocaleID) {
-        Text("廣東話").tag("zh-HK")
-        Text("English").tag("en-US")
-    }
-    .pickerStyle(.segmented)
-    .frame(width: 130)
+                        .buttonStyle(.borderedProminent).tint(.pink)
+                }
+                HStack(spacing: 8) {
+                    Picker("", selection: $aiLocaleID) {
+                        Text("廣東話").tag("zh-HK")
+                        Text("English").tag("en-US")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 130)
 
-    Button {
-        runAutoSubtitles()
-    } label: {
-        HStack(spacing: 4) {
-            if isGeneratingAI { ProgressView().scaleEffect(0.75) }
-            Image(systemName: "sparkles")
-            Text(isGeneratingAI ? "AI 聽寫中…" : "AI 自動上字幕")
-        }
-        .font(.caption.bold())
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Color.purple.opacity(0.25))
-        .foregroundColor(.purple)
-        .clipShape(Capsule())
-    }
-    .disabled(isGeneratingAI || segments.isEmpty)
-}
+                    Button {
+                        runAutoSubtitles()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isGeneratingAI { ProgressView().scaleEffect(0.75) }
+                            Image(systemName: "sparkles")
+                            Text(isGeneratingAI ? "AI 聽寫中…" : "AI 自動上字幕")
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.25))
+                        .foregroundColor(.purple)
+                        .clipShape(Capsule())
+                    }
+                    .disabled(isGeneratingAI || segments.isEmpty)
+                }
                     .buttonStyle(.borderedProminent).tint(.pink)
                 }
                 if let sid = selectedSubID, let i = subtitles.firstIndex(where:{$0.id==sid}) {
@@ -1159,13 +1161,6 @@ private func runAutoSubtitles() {
         debounceTriggerAutoSave()
     }
     
-    private func pasteSegment() {
-        guard var seg = copiedSegment else { return }
-        recordHistory()
-        seg = VideoClipSegment(
-            phAssetLocalId:seg.phAssetLocalId,
-            asset:seg.asset,
-            creationDate:seg.creationDate
     private func pasteSegment() {
         guard var seg = copiedSegment else { return }
         recordHistory()
