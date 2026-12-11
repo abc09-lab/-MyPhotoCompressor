@@ -63,11 +63,12 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
-      - name: Package IPA
+      - name: Package IPA & ZIP
         script: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
           zip -r MyPhotoCompressor.ipa Payload
+          zip MyPhotoCompressor_IPA.zip MyPhotoCompressor.ipa
 
     artifacts:
-      - MyPhotoCompressor.ipa
+      - MyPhotoCompressor_IPA.zip
