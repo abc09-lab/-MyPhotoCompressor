@@ -18,7 +18,7 @@ enum SubtitleColorOption: String, CaseIterable, Codable {
 }
 
 struct VideoClipSegment: Identifiable {
-    let id = UUID()
+    var id = UUID()
     let phAssetLocalId: String
     let asset: AVAsset
     let creationDate: Date?

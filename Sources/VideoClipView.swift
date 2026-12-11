@@ -364,7 +364,9 @@ struct VideoClipSheet: View {
                     let built = try await CapCutProjectEngine.buildComposition(segments:segments,muteOriginal:muteOriginal,originalVol:originalVol,audioTracks:audioTracks)
                     let vComp = try await CapCutProjectEngine.buildUnifiedVideoComposition(for:built.0,windows:built.2,ratio:ratio,blurBg:blurBg,subtitles:subtitles,splitCompareX:splitFilterRatio,isPreview:true)
                     guard !Task.isCancelled else { return }
-                    let realDur = max(0.2,CMTimeGetSeconds(built.0.duration))
+                    let realDur = max(0.2, segments.reduce(0.0) { acc, seg in
+    acc + seg.duration + (seg.transitionNext == .black ? 0.35 : 0.0)
+})
                     let item = AVPlayerItem(asset:built.0); item.videoComposition = vComp; item.audioMix = built.1
                     await MainActor.run {
                         totalDuration = realDur
@@ -406,9 +408,10 @@ struct VideoClipSheet: View {
                 let ratioCut=(currentTime-acc)/segments[i].duration
                 let splitPoint=segments[i].trimStart + (currentTime-acc)*segments[i].speed
                 let tCut = max(1,min(segments[i].thumbnails.count-1,Int(Double(segments[i].thumbnails.count)*ratioCut)))
-                var p1=segments[i]; p1.trimEnd=splitPoint; p1.thumbnails=Array(segments[i].thumbnails.prefix(tCut))
-                var p2=segments[i]; p2.trimStart=splitPoint; p2.thumbnails=Array(segments[i].thumbnails.suffix(from:min(tCut,segments[i].thumbnails.count)))
-                segments.replaceSubrange(i...i,with:[p1,p2]); selectedSegIdx=i+1
+                var p1 = segments[i]; p1.trimEnd = splitPoint; p1.thumbnails = Array(segments[i].thumbnails.prefix(tCut))
+var p2 = segments[i]; p2.id = UUID(); p2.trimStart = splitPoint; p2.thumbnails = Array(segments[i].thumbnails.suffix(from: min(tCut, segments[i].thumbnails.count)))
+segments.replaceSubrange(i...i, with: [p1, p2]); selectedSegIdx = i + 1
+totalDuration = max(0.2, segments.reduce(0.0) { $0 + $1.duration + ($1.transitionNext == .black ? 0.35 : 0.0) })
                 showToastMessage("✂️ 已分割片段"); debounceTriggerAutoSave(); scheduleRebuildFull()
                 return
             }
