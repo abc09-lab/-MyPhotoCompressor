@@ -626,8 +626,6 @@ struct VideoClipSheet: View {
                     }
                     .disabled(isGeneratingAI || segments.isEmpty)
                 }
-                    .buttonStyle(.borderedProminent).tint(.pink)
-                }
                 if let sid = selectedSubID, let i = subtitles.firstIndex(where:{$0.id==sid}) {
                     HStack(spacing:6) {
                         Picker("",selection:$subtitles[i].color){
