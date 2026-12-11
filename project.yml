@@ -27,6 +27,7 @@ targets:
     info:
       path: Info.plist
       properties:
+        NSSpeechRecognitionUsageDescription: 用於本機端 AI 離線辨識影片廣東話及中英文對白，自動生成時間軸字幕。
         CFBundleDisplayName: 相片無損日期壓縮
         UILaunchScreen: {}
         UIFileSharingEnabled: true
