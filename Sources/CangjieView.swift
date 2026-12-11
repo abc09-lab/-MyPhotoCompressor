@@ -1,144 +1,389 @@
 import SwiftUI
+
 struct CangjieSheet: View {
     @Environment(\.dismiss) var dismiss
     let isEN: Bool
-    @State private var queryText = "適香港人"
+
+    @State private var mode = 0
+    @State private var queryText = ""
     @State private var selectedIdx = 0
     @State private var showCheatSheet = false
-    @State private var quizTarget: CangjieEntry = CangjieEngine.randomQuizItem()
+
+    private let quizBank = ["香港", "倉頡", "速成", "科技", "蘋果", "電影", "音樂", "快樂", "學習", "宇宙", "時間", "自由", "設計", "玻璃", "夢想", "網絡", "智慧", "世界", "港島", "灣仔"]
+    @State private var quizIndex = 0
     @State private var quizInput = ""
-    @State private var quizFeedback = ""
-    @State private var score = 0
+    @State private var correctCount = 0
+    @State private var wrongCount = 0
+    @State private var useCustomKeyboard = true
+    @State private var showHint = false
+
+    private var results: [CangjieEntry] {
+        let q = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        return CangjieDictionary.lookup(query: q)
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    // 1. 搜尋列與多字橫向切換膠囊
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                            TextField("輸入中文字即時拆解（如：適香港）", text: $queryText)
-                                .onChange(of: queryText) { _ in selectedIdx = 0 }
-                            if !queryText.isEmpty {
-                                Button { queryText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
-                            }
-                        }
-                        .padding(12).liquidGlassCard(cornerRadius: 14, interactive: true)
-                        let results = CangjieEngine.lookup(text: queryText)
-                        if !results.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(Array(results.enumerated()), id: \.offset) { idx, item in
-                                        Button { selectedIdx = idx } label: {
-                                            Text(item.char).font(.headline).frame(width: 40, height: 40)
-                                                .background(selectedIdx == idx ? Color.accentColor : Color(.secondarySystemGroupedBackground))
-                                                .foregroundColor(selectedIdx == idx ? .white : .primary).cornerRadius(10)
-                                        }
-                                    }
-                                }
-                            }
-                            let current = results[min(selectedIdx, results.count - 1)]
-                            hkcardsDiagramCard(entry: current)
-                        }
-                    }
-                    // 2. 打字測驗區
-                    quizCardSection
-                }.padding()
+            VStack(spacing: 10) {
+                Picker("", selection: $mode) {
+                    Text(isEN ? "Lookup" : "拆碼字典").tag(0)
+                    Text(isEN ? "Quiz" : "打字測驗").tag(1)
+                    Text(isEN ? "Chart" : "字根貓紙").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal)
+
+                if mode == 0 {
+                    lookupView
+                } else if mode == 1 {
+                    quizView
+                } else {
+                    CangjieRootChartView()
+                }
             }
+            .padding(.top, 6)
             .liquidAmbientBackground()
-            .navigationTitle(isEN ? "Cangjie Guide" : "倉頡．速成拆碼圖解")
+            .navigationTitle(isEN ? "Cangjie 5 Dictionary" : "倉頡五代字典與練習")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { showCheatSheet = true } label: { Label("字根貓紙", systemImage: "tablecells").font(.caption.bold()) }
-                }
-                ToolbarItem(placement: .topBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } }
-            }
-            .sheet(isPresented: $showCheatSheet) { CangjieCheatSheetView() }
-        }
-    }
-    private func hkcardsDiagramCard(entry: CangjieEntry) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 16) {
-                Text(entry.char).font(.system(size: 54, weight: .bold))
-                    .frame(width: 84, height: 84).background(Color.blue.opacity(0.12)).cornerRadius(16)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("倉頡：\(entry.radicals) (\(entry.cjCode))").font(.headline).foregroundColor(.blue)
-                    Text("速成：\(entry.steps.first?.radical ?? "")\(entry.steps.count > 1 ? entry.steps.last!.radical : "") (\(entry.suchengCode))")
-                        .font(.subheadline.bold()).foregroundColor(.orange)
-                    Text(entry.structureType).font(.caption).foregroundColor(.secondary)
-                }
-            }
-            Divider()
-            Text("逐步取碼與部位提示（橙框＝速成必取碼）").font(.caption.bold()).foregroundColor(.secondary)
-            ForEach(entry.steps) { step in
-                HStack(spacing: 12) {
-                    Text("\(step.index)").font(.caption.bold()).foregroundColor(.white)
-                        .frame(width: 24, height: 24).background(step.isSucheng ? Color.orange : Color.blue).clipShape(Circle())
-                    Text("\(step.radical) (\(String(step.key)))").font(.headline).frame(width: 68, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(step.role).font(.caption.bold()).foregroundColor(step.isSucheng ? .orange : .primary)
-                        Text("字形提示：\(step.hint)").font(.caption2).foregroundColor(.secondary)
+                    Button { showCheatSheet = true } label: {
+                        Label(isEN ? "Chart" : "字根表", systemImage: "tablecells").font(.caption.bold())
                     }
-                    Spacer()
                 }
-                .padding(10)
-                .background(step.isSucheng ? Color.orange.opacity(0.08) : Color(.tertiarySystemGroupedBackground))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(step.isSucheng ? Color.orange.opacity(0.5) : Color.clear, lineWidth: 1))
-                .cornerRadius(10)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showCheatSheet) {
+                NavigationStack {
+                    CangjieRootChartView()
+                        .navigationTitle("倉頡字根分類貓紙")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarTrailing) {
+                                Button("關閉") { showCheatSheet = false }
+                            }
+                        }
+                }
             }
         }
-        .padding(16).liquidGlassCard(cornerRadius: 20, interactive: false)
     }
-    private var quizCardSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+
+    private var lookupView: some View {
+        VStack(spacing: 12) {
             HStack {
-                Text("速成 / 倉頡打字練習").font(.headline)
+                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                TextField(isEN ? "Enter Chinese or English codes..." : "輸入中文字或倉頡字母（如 HDA）", text: $queryText)
+                    .autocapitalization(.none)
+                    .disableAutocorrection(true)
+                    .onChange(of: queryText) { _, _ in selectedIdx = 0 }
+                if !queryText.isEmpty {
+                    Button { queryText = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
+                }
+            }
+            .padding(12)
+            .liquidGlassCard(cornerRadius: 14, interactive: true)
+            .padding(.horizontal)
+
+            if results.isEmpty {
                 Spacer()
-                Text("得分：\(score)").font(.subheadline.bold()).foregroundColor(.orange)
+                Text(queryText.isEmpty ? "輸入任何中文字查看完整拆碼步驟\n或點左上角「字根表」隨時翻閱貓紙" : "找不到相符字碼")
+                    .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+                Spacer()
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(Array(results.enumerated()), id: \.offset) { idx, item in
+                            Button { selectedIdx = idx } label: {
+                                Text(item.char)
+                                    .font(.title2.bold())
+                                    .frame(width: 44, height: 44)
+                                    .background(selectedIdx == idx ? Color.accentColor : Color.secondary.opacity(0.15))
+                                    .foregroundColor(selectedIdx == idx ? .white : .primary)
+                                    .cornerRadius(10)
+                            }
+                        }
+                    }
+                    .padding(.horizontal)
+                }
+
+                if results.indices.contains(selectedIdx) {
+                    let entry = results[selectedIdx]
+                    VStack(spacing: 14) {
+                        Text(entry.char).font(.system(size: 64, weight: .bold))
+                        HStack(spacing: 8) {
+                            ForEach(Array(entry.code.uppercased()), id: \.self) { ch in
+                                let root = CangjieDictionary.keyToRoot(ch)
+                                VStack(spacing: 4) {
+                                    Text(root).font(.title2.bold()).foregroundColor(.accentColor)
+                                    Text(String(ch)).font(.caption.monospaced()).foregroundColor(.secondary)
+                                }
+                                .frame(width: 48, height: 60)
+                                .background(Color.accentColor.opacity(0.12))
+                                .cornerRadius(12)
+                            }
+                        }
+                        Text("速成碼：\(CangjieDictionary.quickCode(for: entry.code))")
+                            .font(.subheadline.bold()).foregroundColor(.orange)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(18)
+                    .liquidGlassCard(cornerRadius: 20, interactive: false)
+                    .padding(.horizontal)
+                }
+                Spacer()
             }
-            HStack {
-                Text(quizTarget.char).font(.system(size: 42, weight: .bold)).foregroundColor(.orange)
-                TextField("輸入英文字母（如 EU）", text: $quizInput)
-                    .textFieldStyle(.roundedBorder).textInputAutocapitalization(.characters).disableAutocorrection(true)
-                Button("核對") {
-                    let ans = quizInput.trimmingCharacters(in: .whitespaces).uppercased()
-                    if ans == quizTarget.suchengCode || ans == quizTarget.cjCode {
-                        score += 10; quizFeedback = "✅ 正確！\(quizTarget.char) = \(quizTarget.radicals)"
-                        quizTarget = CangjieEngine.randomQuizItem(); quizInput = ""
-                    } else { quizFeedback = "❌ 再試下！首碼提示：\(quizTarget.steps.first?.radical ?? "")" }
-                }.buttonStyle(.borderedProminent)
-            }
-            if !quizFeedback.isEmpty { Text(quizFeedback).font(.caption).foregroundColor(.green) }
         }
-        .padding(16).liquidGlassCard(cornerRadius: 20, interactive: false)
+    }
+
+    private var quizView: some View {
+        let targetWord = quizBank[quizIndex % quizBank.count]
+        let targetChar = String(targetWord.first ?? "香")
+        let answerEntry = CangjieDictionary.lookup(query: targetChar).first
+        let expectedCode = answerEntry?.code.uppercased() ?? ""
+
+        return VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                scoreBox(title: "正確", value: "\(correctCount)", color: .green)
+                scoreBox(title: "錯誤", value: "\(wrongCount)", color: .red)
+                scoreBox(title: "題目", value: "\(quizIndex + 1)", color: .blue)
+            }
+            .padding(.horizontal)
+
+            VStack(spacing: 8) {
+                Text(targetChar).font(.system(size: 76, weight: .bold))
+                HStack(spacing: 6) {
+                    ForEach(0..<5, id: \.self) { i in
+                        let chars = Array(quizInput.uppercased())
+                        let txt = i < chars.count ? CangjieDictionary.keyToRoot(chars[i]) : "\(i + 1)"
+                        Text(txt)
+                            .font(.subheadline.bold())
+                            .frame(width: 34, height: 34)
+                            .background(i < chars.count ? Color.orange : Color.secondary.opacity(0.18))
+                            .foregroundColor(i < chars.count ? .white : .secondary)
+                            .cornerRadius(8)
+                    }
+                }
+                if showHint, let ans = answerEntry {
+                    Text("提示：\(ans.code.uppercased().map { CangjieDictionary.keyToRoot($0) }.joined(separator: " ")) (\(ans.code.uppercased()))")
+                        .font(.caption.bold()).foregroundColor(.orange)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .liquidGlassCard(cornerRadius: 20, interactive: false)
+            .padding(.horizontal)
+
+            HStack {
+                Toggle(isOn: $useCustomKeyboard) {
+                    Text(useCustomKeyboard ? "⌨️ 內置倉頡字根鍵盤" : "🔤 系統英文鍵盤輸入").font(.caption.bold())
+                }
+            }
+            .padding(.horizontal, 18)
+
+            if useCustomKeyboard {
+                customCangjieKeyboard(expectedCode: expectedCode)
+            } else {
+                VStack(spacing: 10) {
+                    TextField("用系統英文鍵盤輸入字碼（例如 HDA）", text: $quizInput)
+                        .textFieldStyle(.roundedBorder)
+                        .autocapitalization(.allCharacters)
+                        .disableAutocorrection(true)
+                        .padding(.horizontal)
+                        .onSubmit { checkQuizAnswer(expected: expectedCode) }
+
+                    HStack(spacing: 12) {
+                        Button("提示") { showHint = true }.buttonStyle(.bordered)
+                        Button("字根表") { showCheatSheet = true }.buttonStyle(.bordered)
+                        Button("出字確認") { checkQuizAnswer(expected: expectedCode) }.buttonStyle(.borderedProminent)
+                    }
+                }
+                Spacer()
+            }
+        }
+    }
+    private func scoreBox(title: String, value: String, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text(title).font(.caption2).foregroundColor(.secondary)
+            Text(value).font(.headline.monospacedDigit()).foregroundColor(color)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .liquidGlassCard(cornerRadius: 12, interactive: false)
+    }
+
+    private func customCangjieKeyboard(expectedCode: String) -> some View {
+        let rows: [[Character]] = [
+            ["Q","W","E","R","T","Y","U","I","O","P"],
+            ["A","S","D","F","G","H","J","K","L"],
+            ["X","Z","C","V","B","N","M"]
+        ]
+        return VStack(spacing: 6) {
+            ForEach(0..<rows.count, id: \.self) { r in
+                HStack(spacing: 4) {
+                    ForEach(rows[r], id: \.self) { key in
+                        Button {
+                            if quizInput.count < 5 {
+                                quizInput.append(key)
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            }
+                        } label: {
+                            Text(CangjieDictionary.keyToRoot(key))
+                                .font(.system(size: 16, weight: .bold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                                .background(Color(.secondarySystemGroupedBackground))
+                                .foregroundColor(.primary)
+                                .cornerRadius(8)
+                                .shadow(color: .black.opacity(0.12), radius: 1, y: 1)
+                        }
+                    }
+                    if r == 2 {
+                        Button {
+                            if !quizInput.isEmpty { quizInput.removeLast() }
+                        } label: {
+                            Image(systemName: "delete.left.fill")
+                                .frame(width: 44, height: 40)
+                                .background(Color.red.opacity(0.18))
+                                .foregroundColor(.red)
+                                .cornerRadius(8)
+                        }
+                    }
+                }
+            }
+            HStack(spacing: 8) {
+                Button("提示") { showHint = true }
+                    .font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(Color.secondary.opacity(0.2)).cornerRadius(10)
+                Button("字根表") { showCheatSheet = true }
+                    .font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(Color.blue.opacity(0.2)).foregroundColor(.blue).cornerRadius(10)
+                Button("出字") { checkQuizAnswer(expected: expectedCode) }
+                    .font(.caption.bold()).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(Color.accentColor).foregroundColor(.white).cornerRadius(10)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 6)
+    }
+
+    private func checkQuizAnswer(expected: String) {
+        let user = quizInput.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !user.isEmpty else { return }
+        if user == expected {
+            correctCount += 1
+            quizIndex += 1
+            quizInput = ""
+            showHint = false
+        } else {
+            wrongCount += 1
+            showHint = true
+        }
     }
 }
-struct CangjieCheatSheetView: View {
-    @Environment(\.dismiss) var dismiss
-    private let keys = Array("ABCDEFGHIJKLMNOPQRSTUVWYZ")
-    private let cols = [GridItem(.flexible()), GridItem(.flexible())]
+
+struct CangjieRootChartView: View {
+    struct RootItem: Identifiable {
+        let id = UUID()
+        let key: String
+        let main: String
+        let aux: String
+        let examples: String
+    }
+
+    struct RootCategory: Identifiable {
+        let id = UUID()
+        let name: String
+        let color: Color
+        let items: [RootItem]
+    }
+
+    private let categories: [RootCategory] = [
+        RootCategory(name: "哲理類", color: .purple, items: [
+            RootItem(key: "A", main: "日", aux: "曰 罒", examples: "巴 旦"),
+            RootItem(key: "B", main: "月", aux: "冂 冖 夕 爫", examples: "同 軍 然 妥"),
+            RootItem(key: "C", main: "金", aux: "丷 八 儿", examples: "兌 貝 匹"),
+            RootItem(key: "D", main: "木", aux: "寸 才 朩", examples: "寸 五"),
+            RootItem(key: "E", main: "水", aux: "氵 氺 又", examples: "河 泰 叉"),
+            RootItem(key: "F", main: "火", aux: "灬 小 ⺌", examples: "紅 黑 光 尖"),
+            RootItem(key: "G", main: "土", aux: "士", examples: "坡 吉")
+        ]),
+        RootCategory(name: "筆劃類", color: .orange, items: [
+            RootItem(key: "H", main: "竹", aux: "⺮ 斤 丿", examples: "笑 斤 刀"),
+            RootItem(key: "I", main: "戈", aux: "丶 厶 广", examples: "之 台 床"),
+            RootItem(key: "J", main: "十", aux: "宀", examples: "安"),
+            RootItem(key: "K", main: "大", aux: "ナ 犭 乂 疒", examples: "父 右 病"),
+            RootItem(key: "L", main: "中", aux: "丨 肀 衤", examples: "川 書 衫"),
+            RootItem(key: "M", main: "一", aux: "工 厂 丆", examples: "功 底 刁 石"),
+            RootItem(key: "N", main: "弓", aux: "𠃍 亅 乙 乚 夕", examples: "疋 丑 小 久 乞")
+        ]),
+        RootCategory(name: "人體類", color: .green, items: [
+            RootItem(key: "O", main: "人", aux: "亻 入 八", examples: "仁 午 合 尺 家"),
+            RootItem(key: "P", main: "心", aux: "忄 㣺 勹 匕 七", examples: "怡 恭 勾 象 化 代"),
+            RootItem(key: "Q", main: "手", aux: "扌 丰 夫 牛", examples: "打 牛 夫 年"),
+            RootItem(key: "R", main: "口", aux: "口", examples: "品 呂")
+        ]),
+        RootCategory(name: "字形類", color: .cyan, items: [
+            RootItem(key: "S", main: "尸", aux: "匚 コ 丁 巨", examples: "匡 己 司 長 豕"),
+            RootItem(key: "T", main: "廿", aux: "艹 廾 业 並", examples: "草 升 共 並 羊 虛"),
+            RootItem(key: "U", main: "山", aux: "凵 乚 屮", examples: "凶 孔 逆"),
+            RootItem(key: "V", main: "女", aux: "ㄑ 𠄌 乚 幺", examples: "巡 斷 以 衣"),
+            RootItem(key: "W", main: "田", aux: "囗 毋", examples: "困 母"),
+            RootItem(key: "Y", main: "卜", aux: "⺊ 亠 辶 冫", examples: "正 言 斗 迫")
+        ]),
+        RootCategory(name: "難字重碼", color: .gray, items: [
+            RootItem(key: "X", main: "難", aux: "齊 臼 爿 虍 聿", examples: "特殊繁鎖字形"),
+            RootItem(key: "Z", main: "重", aux: "標點符號專用", examples: "輸入標點符號")
+        ])
+    ]
+
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                LazyVGrid(columns: cols, spacing: 10) {
-                    ForEach(keys, id: \.self) { k in
-                        HStack(spacing: 10) {
-                            Text(String(k)).font(.headline.monospaced()).foregroundColor(.white)
-                                .frame(width: 30, height: 30).background(Color.indigo).cornerRadius(8)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(CangjieEngine.keyToRadical[k] ?? "").font(.subheadline.bold())
-                                Text(CangjieEngine.radicalHints[k] ?? "").font(.caption2).foregroundColor(.secondary).lineLimit(1)
+        ScrollView {
+            VStack(spacing: 12) {
+                ForEach(categories) { cat in
+                    HStack(spacing: 0) {
+                        Text(cat.name.map { String($0) }.joined(separator: "\n"))
+                            .font(.caption.bold())
+                            .foregroundColor(.white)
+                            .frame(width: 28)
+                            .frame(maxHeight: .infinity)
+                            .padding(.vertical, 8)
+                            .background(cat.color)
+
+                        VStack(spacing: 4) {
+                            ForEach(cat.items) { item in
+                                HStack(spacing: 8) {
+                                    HStack(spacing: 4) {
+                                        Text(item.main).font(.headline)
+                                        Text(item.key).font(.caption.bold().monospaced()).foregroundColor(cat.color)
+                                    }
+                                    .frame(width: 46, alignment: .leading)
+
+                                    Text(item.aux)
+                                        .font(.subheadline)
+                                        .padding(.horizontal, 8).padding(.vertical, 4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(cat.color.opacity(0.14))
+                                        .cornerRadius(6)
+
+                                    Text(item.examples)
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 64, alignment: .trailing)
+                                }
                             }
-                            Spacer()
-                        }.padding(10).liquidGlassCard(cornerRadius: 14, interactive: false)
+                        }
+                        .padding(8)
                     }
-                }.padding()
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .liquidGlassCard(cornerRadius: 14, interactive: false)
+                }
             }
-            .liquidAmbientBackground()
-            .navigationTitle("倉頡字母與輔助字形貓紙")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("完成") { dismiss() } }
+            .padding(.horizontal)
+            .padding(.bottom, 16)
         }
+        .liquidAmbientBackground()
     }
 }
