@@ -29,6 +29,7 @@ extension View {
         self.modifier(ToastOverlay(show:isPresented,message:message))
     }
 }
+
 struct OnboardingTipSheet: View {
     @Binding var show: Bool
     var body: some View {
@@ -51,6 +52,7 @@ struct OnboardingTipSheet: View {
         .frame(maxWidth:.infinity)
     }
 }
+
 struct VideoClipSheet: View {
     let selectedVideos: [MediaItem]
     let isEN: Bool
@@ -598,31 +600,31 @@ struct VideoClipSheet: View {
                         .focused($isInputFocused)
                         .submitLabel(.done)
                     Button("加入"){addSubtitle()}
-                        .buttonStyle(.borderedProminent).tint(.pink)
-                }
-                HStack(spacing: 8) {
-                    Picker("", selection: $aiLocaleID) {
-                        Text("廣東話").tag("zh-HK")
-                        Text("English").tag("en-US")
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 130)
+HStack(spacing: 8) {
+    Picker("", selection: $aiLocaleID) {
+        Text("廣東話").tag("zh-HK")
+        Text("English").tag("en-US")
+    }
+    .pickerStyle(.segmented)
+    .frame(width: 130)
 
-                    Button {
-                        runAutoSubtitles()
-                    } label: {
-                        HStack(spacing: 4) {
-                            if isGeneratingAI { ProgressView().scaleEffect(0.75) }
-                            Image(systemName: "sparkles")
-                            Text(isGeneratingAI ? "AI 聽寫中…" : "AI 自動上字幕")
-                        }
-                        .font(.caption.bold())
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Color.purple.opacity(0.25))
-                        .foregroundColor(.purple)
-                        .clipShape(Capsule())
-                    }
-                    .disabled(isGeneratingAI || segments.isEmpty)
+    Button {
+        runAutoSubtitles()
+    } label: {
+        HStack(spacing: 4) {
+            if isGeneratingAI { ProgressView().scaleEffect(0.75) }
+            Image(systemName: "sparkles")
+            Text(isGeneratingAI ? "AI 聽寫中…" : "AI 自動上字幕")
+        }
+        .font(.caption.bold())
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Color.purple.opacity(0.25))
+        .foregroundColor(.purple)
+        .clipShape(Capsule())
+    }
+    .disabled(isGeneratingAI || segments.isEmpty)
+}
+                    .buttonStyle(.borderedProminent).tint(.pink)
                 }
                 if let sid = selectedSubID, let i = subtitles.firstIndex(where:{$0.id==sid}) {
                     HStack(spacing:6) {
@@ -1037,40 +1039,40 @@ struct VideoClipSheet: View {
         scheduleRebuildFull()
     }
     
-    private func runAutoSubtitles() {
-        guard !segments.isEmpty, !isGeneratingAI else { return }
-        isGeneratingAI = true
-        showToastMessage("✨ 正在啟動本機 AI 聽寫對白…")
-        Task {
-            do {
-                let built = try await CapCutProjectEngine.buildComposition(
-                    segments: segments,
-                    muteOriginal: false,
-                    originalVol: 1.0,
-                    audioTracks: audioTracks
-                )
-                let generated = try await AISubtitleEngine.generateSubtitles(from: built.0, localeID: aiLocaleID)
-                await MainActor.run {
-                    isGeneratingAI = false
-                    if generated.isEmpty {
-                        showToastMessage("⚠️ 未偵測到清晰人聲對白")
-                    } else {
-                        recordHistory()
-                        subtitles.append(contentsOf: generated)
-                        selectedSubID = generated.first?.id
-                        showToastMessage("✅ 已自動生成 \(generated.count) 條時間軸字幕！")
-                        debounceTriggerAutoSave()
-                        scheduleRebuildFull()
-                    }
+private func runAutoSubtitles() {
+    guard !segments.isEmpty, !isGeneratingAI else { return }
+    isGeneratingAI = true
+    showToastMessage("✨ 正在啟動本機 AI 聽寫對白…")
+    Task {
+        do {
+            let built = try await CapCutProjectEngine.buildComposition(
+                segments: segments,
+                muteOriginal: false,
+                originalVol: 1.0,
+                audioTracks: audioTracks
+            )
+            let generated = try await AISubtitleEngine.generateSubtitles(from: built.0, localeID: aiLocaleID)
+            await MainActor.run {
+                isGeneratingAI = false
+                if generated.isEmpty {
+                    showToastMessage("⚠️ 未偵測到清晰人聲對白")
+                } else {
+                    recordHistory()
+                    subtitles.append(contentsOf: generated)
+                    selectedSubID = generated.first?.id
+                    showToastMessage("✅ 已自動生成 \(generated.count) 條時間軸字幕！")
+                    debounceTriggerAutoSave()
+                    scheduleRebuildFull()
                 }
-            } catch {
-                await MainActor.run {
-                    isGeneratingAI = false
-                    showToastMessage("❌ \(error.localizedDescription)")
-                }
+            }
+        } catch {
+            await MainActor.run {
+                isGeneratingAI = false
+                showToastMessage("❌ \(error.localizedDescription)")
             }
         }
     }
+}
     
     private func handleAudioImport(_ res: Result<URL, Error>) {
         guard case .success(let u) = res else { return }
@@ -1091,89 +1093,102 @@ struct VideoClipSheet: View {
                     url: saved.url,
                     sandboxFileName: saved.fileName,
                     startSec: currentTime,
-                    durationSec: min(d, max(1.0, totalDuration - currentTime))
+                    durationSec: d
                 )
                 audioTracks.append(track)
                 selectedAudioID = track.id
-                showToastMessage("🎵 已匯入音訊：\(u.lastPathComponent)")
+                showToastMessage("音樂匯入成功")
                 debounceTriggerAutoSave()
                 scheduleRebuildFull()
             }
         }
     }
-
-    private func copyCurrentSegment() {
-        guard segments.indices.contains(selectedSegIdx) else { return }
-        copiedSegment = segments[selectedSegIdx]
-        showToastMessage("已複製片段")
+    
+    private func scrubTo(_ sec: Double) {
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        }
+        guard !isSeeking else { return }
+        isSeeking = true
+        player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { _ in
+            isSeeking = false
+        }
     }
-
-    private func pasteSegment() {
-        guard var copy = copiedSegment else { return }
-        recordHistory()
-        copy.id = UUID()
-        let insertIdx = min(segments.count, selectedSegIdx + 1)
-        segments.insert(copy, at: insertIdx)
-        selectedSegIdx = insertIdx
-        showToastMessage("已貼上片段")
-        debounceTriggerAutoSave()
-        scheduleRebuildFull()
+    
+    private func startTimeObserver() {
+        if let obs = timeObserver { player.removeTimeObserver(obs) }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
+            if isPlaying {
+                currentTime = CMTimeGetSeconds(t)
+                if currentTime >= totalDuration - 0.05 {
+                    isPlaying = false
+                    player.pause()
+                    currentTime = 0
+                    player.seek(to: .zero)
+                }
+            }
+        }
     }
-
+    
+    private func cleanupAll() {
+        rebuildTask?.cancel()
+        liveThrottleTask?.cancel()
+        draftSaveTask?.cancel()
+        player.pause()
+        if let obs = timeObserver {
+            player.removeTimeObserver(obs)
+            timeObserver = nil
+        }
+    }
+    
     private func togglePlay() {
         if isPlaying {
             player.pause()
             isPlaying = false
         } else {
-            if currentTime >= totalDuration - 0.05 {
-                scrubTo(0)
-            }
             player.play()
             isPlaying = true
         }
     }
-
-    private func scrubTo(_ sec: Double) {
-        let clamped = max(0, min(totalDuration, sec))
-        currentTime = clamped
-        isSeeking = true
-        let cm = CMTime(seconds: clamped, preferredTimescale: 600)
-        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-            Task { @MainActor in
-                isSeeking = false
-            }
-        }
+    
+    private func copyCurrentSegment() {
+        guard segments.indices.contains(selectedSegIdx) else { return }
+        copiedSegment = segments[selectedSegIdx]
+        showToastMessage("已複製片段")
+        debounceTriggerAutoSave()
     }
-
-    private func startTimeObserver() {
-        if let obs = timeObserver {
-            player.removeTimeObserver(obs)
-            timeObserver = nil
-        }
-        let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
-            guard !isSeeking, isPlaying else { return }
-            let sec = CMTimeGetSeconds(time)
-            if sec.isFinite {
-                currentTime = min(totalDuration, max(0, sec))
-                if currentTime >= totalDuration - 0.05 {
-                    player.pause()
-                    isPlaying = false
-                }
-            }
-        }
-    }
-
-    private func cleanupAll() {
-        player.pause()
-        isPlaying = false
-        if let obs = timeObserver {
-            player.removeTimeObserver(obs)
-            timeObserver = nil
-        }
-        rebuildTask?.cancel()
-        liveThrottleTask?.cancel()
-        draftSaveTask?.cancel()
+    
+    private func pasteSegment() {
+        guard var seg = copiedSegment else { return }
+        recordHistory()
+        seg = VideoClipSegment(
+            phAssetLocalId:seg.phAssetLocalId,
+            asset:seg.asset,
+            creationDate:seg.creationDate
+    private func pasteSegment() {
+        guard var seg = copiedSegment else { return }
+        recordHistory()
+        seg = VideoClipSegment(
+            phAssetLocalId: seg.phAssetLocalId,
+            asset: seg.asset,
+            creationDate: seg.creationDate,
+            maxAssetDuration: seg.maxAssetDuration,
+            trimStart: seg.trimStart,
+            trimEnd: seg.trimEnd,
+            speed: seg.speed,
+            filter: seg.filter,
+            filterIntensity: seg.filterIntensity,
+            mirror: seg.mirror,
+            transitionNext: seg.transitionNext,
+            thumbnails: seg.thumbnails
+        )
+        let insertIdx = min(segments.count, selectedSegIdx + 1)
+        segments.insert(seg, at: insertIdx)
+        selectedSegIdx = insertIdx
+        showToastMessage("已貼上片段")
+        debounceTriggerAutoSave()
+        scheduleRebuildFull()
     }
 
     private func exportFinalVideo() {
@@ -1248,5 +1263,30 @@ struct VideoClipSheet: View {
                 }
             }
         }
+    }
+}
+
+struct RawAVPlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+    var gravity: AVLayerVideoGravity = .resizeAspect
+
+    final class PlayerContainerView: UIView {
+        override static var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> PlayerContainerView {
+        let v = PlayerContainerView()
+        v.backgroundColor = .clear
+        v.playerLayer.player = player
+        v.playerLayer.videoGravity = gravity
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerContainerView, context: Context) {
+        if uiView.playerLayer.player !== player {
+            uiView.playerLayer.player = player
+        }
+        uiView.playerLayer.videoGravity = gravity
     }
 }
