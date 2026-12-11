@@ -1,7 +1,11 @@
 import SwiftUI
 
 struct GuideAndUpdateSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) var dismiss
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
 
     private var appVersionText: String {
         let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -12,10 +16,10 @@ struct GuideAndUpdateSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                Section(header: Text("📱 本機版本與離線更新說明")) {
+                Section(header: Text("本機版本與離線更新說明")) {
                     HStack {
                         Label("目前安裝版本", systemImage: "checkmark.seal.fill")
-                            .foregroundColor(.green)
+                            .foregroundColor(signalSuccess)
                         Spacer()
                         Text(appVersionText)
                             .font(.subheadline.monospacedDigit())
@@ -24,7 +28,7 @@ struct GuideAndUpdateSheet: View {
 
                     HStack {
                         Label("運作模式", systemImage: "lock.shield.fill")
-                            .foregroundColor(.blue)
+                            .foregroundColor(brandAccent)
                         Spacer()
                         Text("100% 本地離線 • 零聯網")
                             .font(.caption)
@@ -36,7 +40,8 @@ struct GuideAndUpdateSheet: View {
                         .foregroundColor(.secondary)
                         .padding(.vertical, 2)
                 }
-                Section(header: Text("📖 推薦設定與邏輯說明")) {
+
+                Section(header: Text("推薦設定與邏輯說明")) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("• 相片設定（推薦 75% 品質 + 100% 尺寸）")
                             .bold()
@@ -59,7 +64,7 @@ struct GuideAndUpdateSheet: View {
                     .padding(.vertical, 4)
                 }
 
-                Section(header: Text("👆 手勢操作教學")) {
+                Section(header: Text("手勢操作教學")) {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("• 普通模式：輕點單選 / 長按 0.25 秒全螢幕睇大圖及播片（支援兩指縮放、左右滑動及單張直刪）。")
                             .font(.caption)
@@ -75,6 +80,7 @@ struct GuideAndUpdateSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                         .bold()
+                        .foregroundColor(brandAccent)
                 }
             }
         }

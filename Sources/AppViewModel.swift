@@ -10,6 +10,7 @@ class AppViewModel: ObservableObject {
     @Published var isLoadingLibrary = false
     @Published var isCalculatingSizes = false
     @Published var isProcessing = false
+    @Published var batchProgress: Double = 0.0
     @Published var progressText = "點擊上方按鈕開啟高級篩選相簿"
     @Published var savedBytes: Int64 = 0
     @Published var processedCount = 0
@@ -44,7 +45,6 @@ class AppViewModel: ObservableObject {
             isCalculatingSizes = false
         }
 
-        // 放去背景執行緒掃描相簿，完全唔會卡住主執行緒 UI
         let initialData = await Task.detached(priority: .userInitiated) { () -> ([AlbumOption], [MediaItem]) in
             let loadedAlbums = PhotoScanner.fetchAlbums()
             let fastList = PhotoScanner.buildFastItems(albums: loadedAlbums)
@@ -60,7 +60,6 @@ class AppViewModel: ObservableObject {
         let total = workingList.count
         let batchStep = 500
 
-        // 分批喺背景計算檔案大小，每 500 項先更新一次主畫面
         for startIdx in stride(from: 0, to: total, by: batchStep) {
             if Task.isCancelled { return }
             let endIdx = min(startIdx + batchStep, total)
@@ -99,8 +98,13 @@ class AppViewModel: ObservableObject {
         batchTask?.cancel()
         batchTask = nil
         isProcessing = false
+        batchProgress = 0.0
         progressText = "已手動取消處理"
+        if processedCount > 0 {
+            loadPhotoLibrary(force: true)
+        }
     }
+
 
     func startBatchCompression(
         photoFormat: PhotoOutputFormat,
@@ -115,6 +119,7 @@ class AppViewModel: ObservableObject {
         guard !isProcessing else { return }
         batchErrorMsg = nil
         isProcessing = true
+        batchProgress = 0.0
         processedCount = 0
         savedBytes = 0
         progressText = "準備開始批次處理…"
@@ -131,8 +136,10 @@ class AppViewModel: ObservableObject {
             }
             do {
                 var toRemoveFromPhotos: [PHAsset] = []
+                let totalCount = max(1, targets.count)
                 for (i, item) in targets.enumerated() {
                     try Task.checkCancellation()
+                    batchProgress = Double(i) / Double(totalCount)
 
                     if item.isLivePhoto && !convertLiveToStatic {
                         continue
@@ -173,6 +180,7 @@ class AppViewModel: ObservableObject {
                 }
 
                 try Task.checkCancellation()
+                batchProgress = 1.0
 
                 if !toRemoveFromPhotos.isEmpty {
                     try await PHPhotoLibrary.shared().performChanges {
@@ -180,6 +188,7 @@ class AppViewModel: ObservableObject {
                     }
                 }
 
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 let suffix = origMode == .moveToFiles ? "（原檔已搬至「檔案」App ➔ Originals_Backup）" : ""
                 progressText = "完成！成功處理 \(processedCount) 個項目\(suffix)"
                 selectedIDs.removeAll()

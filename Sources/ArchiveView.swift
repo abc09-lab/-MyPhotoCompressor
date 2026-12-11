@@ -2,22 +2,27 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ArchiveCenterView: View {
+    @Environment(\.colorScheme) private var scheme
     let selectedItems: [MediaItem]
     let isEN: Bool
     var showDoneButton: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var showFileImporter = false
-    @State private var statusText = "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz"
+    @State private var statusText = ""
+    @State private var statusSuccess: Bool? = nil
     @State private var zipFileName = "Photos_Backup"
     @State private var isWorking = false
     @State private var shareURL: URL?
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
+    private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    // 1. 解壓縮卡片
                     VStack(alignment: .leading, spacing: 12) {
                         Text(isEN ? "1. Extract Archive to Files App" : "1. 匯入並解壓縮檔案（自動存至檔案 App）")
                             .font(.headline)
@@ -33,21 +38,17 @@ struct ArchiveCenterView: View {
                             }
                             .padding()
                             .frame(maxWidth: .infinity)
-                            .background(Color.accentColor.opacity(0.14))
-                            .foregroundColor(.accentColor)
+                            .background(brandAccent.opacity(0.14))
+                            .foregroundColor(brandAccent)
                             .cornerRadius(14)
                         }
                         .buttonStyle(LiquidSpringButtonStyle())
                         .disabled(isWorking)
 
-                        Text(statusText)
-                            .font(.footnote)
-                            .foregroundColor(.secondary)
+                        statusFeedbackView
                     }
                     .padding(16)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
-                    // 2. 無損打包 ZIP 卡片
+                    .liquidGlassCard(cornerRadius: 20, interactive: false)
                     VStack(alignment: .leading, spacing: 12) {
                         Text(isEN ? "2. Pack Selected Photos/Videos to ZIP" : "2. 將已選相片/影片無損打包成 ZIP")
                             .font(.headline)
@@ -64,7 +65,7 @@ struct ArchiveCenterView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(selectedItems.isEmpty ? Color.gray.opacity(0.4) : Color.accentColor)
+                            .background(selectedItems.isEmpty ? Color.gray.opacity(0.4) : brandAccent)
                             .foregroundColor(.white)
                             .cornerRadius(14)
                         }
@@ -80,16 +81,15 @@ struct ArchiveCenterView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
-                                .background(Color.green.opacity(0.15))
-                                .foregroundColor(.green)
+                                .background(signalSuccess.opacity(0.15))
+                                .foregroundColor(signalSuccess)
                                 .cornerRadius(14)
                             }
                             .buttonStyle(LiquidSpringButtonStyle())
                         }
                     }
                     .padding(16)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                    .liquidGlassCard(cornerRadius: 20, interactive: false)
                 }
                 .padding()
             }
@@ -99,6 +99,7 @@ struct ArchiveCenterView: View {
                 if showDoneButton {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(isEN ? "Done" : "完成") { dismiss() }
+                            .foregroundColor(brandAccent)
                     }
                 }
             }
@@ -110,19 +111,46 @@ struct ArchiveCenterView: View {
         }
     }
 
+    @ViewBuilder
+    private var statusFeedbackView: some View {
+        let defaultHint = isEN
+            ? "Supports .zip / .7z / .tar / .gz / .bz2 / .xz"
+            : "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz"
+        if statusText.isEmpty {
+            Text(defaultHint)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+        } else if let ok = statusSuccess {
+            Label(statusText, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.footnote.bold())
+                .foregroundColor(ok ? signalSuccess : signalDestructive)
+        } else {
+            Text(statusText)
+                .font(.footnote)
+                .foregroundColor(.secondary)
+        }
+    }
+
     private func extractFile(_ url: URL) {
         isWorking = true
+        statusSuccess = nil
         statusText = isEN ? "Extracting..." : "正在解壓縮中..."
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let res = try ArchiveEngine.extractArchive(from: url)
                 DispatchQueue.main.async {
-                    statusText = isEN ? "✅ Extracted \(res.fileCount) files to Files App -> \(res.folderName)" : "✅ 成功解壓 \(res.fileCount) 個檔案至「檔案」App ➔ \(res.folderName)"
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    statusSuccess = true
+                    statusText = isEN
+                        ? "Extracted \(res.fileCount) files to Files App -> \(res.folderName)"
+                        : "成功解壓 \(res.fileCount) 個檔案至「檔案」App ➔ \(res.folderName)"
                     isWorking = false
                 }
             } catch {
                 DispatchQueue.main.async {
-                    statusText = "❌ \(error.localizedDescription)"
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    statusSuccess = false
+                    statusText = error.localizedDescription
                     isWorking = false
                 }
             }
@@ -131,13 +159,24 @@ struct ArchiveCenterView: View {
 
     private func packSelected() {
         isWorking = true
+        statusSuccess = nil
         statusText = isEN ? "Packing..." : "正在打包原始檔案..."
         let cleanName = zipFileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Archive" : zipFileName
         Task {
             let url = await ArchiveEngine.packAssetsToZip(items: selectedItems, zipName: cleanName)
             await MainActor.run {
                 shareURL = url
-                statusText = url != nil ? (isEN ? "✅ Saved \(cleanName).zip to Files App" : "✅ 已打包並儲存 \(cleanName).zip 至「檔案」App") : "❌ 打包失敗"
+                if url != nil {
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                    statusSuccess = true
+                    statusText = isEN
+                        ? "Saved \(cleanName).zip to Files App"
+                        : "已打包並儲存 \(cleanName).zip 至「檔案」App"
+                } else {
+                    UINotificationFeedbackGenerator().notificationOccurred(.error)
+                    statusSuccess = false
+                    statusText = isEN ? "Packing failed" : "打包失敗"
+                }
                 isWorking = false
             }
         }

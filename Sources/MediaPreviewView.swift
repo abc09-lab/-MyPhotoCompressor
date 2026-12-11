@@ -3,11 +3,16 @@ import Photos
 import AVKit
 
 struct MediaPreviewSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) var dismiss
     let items: [MediaItem]
     @State var currentIndex: Int
     @Binding var selectedIDs: Set<String>
     let onDeleteSingle: (MediaItem) -> Void
+    @State private var showDeleteConfirm = false
+
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
+    private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
 
     var body: some View {
         NavigationStack {
@@ -28,7 +33,9 @@ struct MediaPreviewSheet: View {
             .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("關閉") { dismiss() }
+                    Button { dismiss() } label: {
+                        Label("關閉", systemImage: "xmark")
+                    }
                 }
                 ToolbarItem(placement: .principal) {
                     if items.indices.contains(currentIndex) {
@@ -55,32 +62,51 @@ struct MediaPreviewSheet: View {
                                     selectedIDs.insert(cur.id)
                                 }
                             } label: {
-                                Image(systemName: selectedIDs.contains(cur.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundColor(selectedIDs.contains(cur.id) ? .green : .white)
+                                Label(
+                                    selectedIDs.contains(cur.id) ? "已選取" : "選取",
+                                    systemImage: selectedIDs.contains(cur.id) ? "checkmark.circle.fill" : "circle"
+                                )
+                                .labelStyle(.iconOnly)
+                                .foregroundColor(selectedIDs.contains(cur.id) ? signalSuccess : .white)
                             }
                             .accessibilityLabel(selectedIDs.contains(cur.id) ? "取消選取" : "選取此項目")
+
                             Button(role: .destructive) {
-                                let target = cur
-                                onDeleteSingle(target)
-                                if items.count <= 1 {
-                                    dismiss()
-                                } else if currentIndex >= items.count - 1 {
-                                    currentIndex = max(0, items.count - 2)
-                                }
+                                showDeleteConfirm = true
                             } label: {
-                                Image(systemName: "trash")
-                                    .foregroundColor(.red)
+                                Label("刪除", systemImage: "trash")
+                                    .labelStyle(.iconOnly)
+                                    .foregroundColor(signalDestructive)
                             }
                             .accessibilityLabel("刪除目前項目")
                         }
                     }
                 }
             }
+            .confirmationDialog(
+                "確定要刪除這個項目嗎？",
+                isPresented: $showDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("移至「最近刪除」", role: .destructive) {
+                    guard items.indices.contains(currentIndex) else { return }
+                    let target = items[currentIndex]
+                    onDeleteSingle(target)
+                    if items.count <= 1 {
+                        dismiss()
+                    } else if currentIndex >= items.count - 1 {
+                        currentIndex = max(0, items.count - 2)
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("刪除後項目將移至 iOS「相片」App 的「最近刪除」相簿。")
+            }
         }
     }
 }
-
 struct SingleAssetViewer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: MediaItem
     @State private var fullImage: UIImage?
     @State private var player: AVPlayer?
@@ -104,10 +130,14 @@ struct SingleAssetViewer: View {
                         .gesture(
                             MagnificationGesture()
                                 .onChanged { val in scale = max(1.0, val) }
-                                .onEnded { _ in withAnimation { scale = 1.0 } }
+                                .onEnded { _ in
+                                    withAnimation(reduceMotion ? nil : .spring()) { scale = 1.0 }
+                                }
                         )
                         .onTapGesture(count: 2) {
-                            withAnimation { scale = scale > 1.0 ? 1.0 : 2.5 }
+                            withAnimation(reduceMotion ? nil : .spring()) {
+                                scale = scale > 1.0 ? 1.0 : 2.5
+                            }
                         }
                 } else {
                     ProgressView().tint(.white)
@@ -162,4 +192,3 @@ struct SingleAssetViewer: View {
         }
     }
 }
-

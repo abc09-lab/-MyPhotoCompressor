@@ -1,63 +1,73 @@
 import SwiftUI
 
-// MARK: - 1. 動態流光折射背景（專為 Liquid Glass 打造）
+// MARK: - 0. 暗房級克制色彩 Token（Apple HIG 單一品牌主色規範）
+enum AppThemeTokens {
+    /// 唯一品牌主色：Light #1D4ED8 (對比 6.70:1) / Dark #60A5FA (對比 7.15:1)
+    static func brandAccent(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.376, green: 0.647, blue: 0.980)
+            : Color(red: 0.114, green: 0.306, blue: 0.847)
+    }
+
+    /// 節省空間／EXIF 鎖定成功色：Light #15803D / Dark #4ADE80
+    static func signalSuccess(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.290, green: 0.871, blue: 0.502)
+            : Color(red: 0.082, green: 0.502, blue: 0.239)
+    }
+
+    /// 危險刪除警示色：Light #B91C1C / Dark #F87171
+    static func signalDestructive(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.973, green: 0.443, blue: 0.443)
+            : Color(red: 0.725, green: 0.110, blue: 0.110)
+    }
+}
+
+// MARK: - 1. 克制單主色背景（減少視覺雜訊，將舞台留給相片內容）
 struct LiquidAmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var animate = false
 
     var body: some View {
         ZStack {
             Color(.systemGroupedBackground).ignoresSafeArea()
 
-            GeometryReader { geo in
-                let w = geo.size.width
-                let h = geo.size.height
+            if !reduceTransparency {
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    let h = geo.size.height
+                    let accent = AppThemeTokens.brandAccent(for: scheme)
 
-                // 左上流光球（科技藍 / 靛青）
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.blue.opacity(scheme == .dark ? 0.28 : 0.16), .clear],
-                            center: .center, startRadius: 10, endRadius: w * 0.65
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [accent.opacity(scheme == .dark ? 0.16 : 0.08), .clear],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: w * 0.65
+                            )
                         )
-                    )
-                    .frame(width: w * 1.1, height: w * 1.1)
-                    .offset(x: animate ? -w * 0.15 : w * 0.05, y: animate ? -h * 0.08 : h * 0.04)
-
-                // 右中流光球（薄荷青 / 湖水綠）
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.cyan.opacity(scheme == .dark ? 0.22 : 0.14), .clear],
-                            center: .center, startRadius: 10, endRadius: w * 0.6
+                        .frame(width: w * 1.1, height: w * 1.1)
+                        .offset(
+                            x: animate ? -w * 0.12 : w * 0.04,
+                            y: animate ? -h * 0.06 : h * 0.03
                         )
-                    )
-                    .frame(width: w * 0.95, height: w * 0.95)
-                    .offset(x: animate ? w * 0.25 : w * 0.05, y: animate ? h * 0.22 : h * 0.35)
-
-                // 底部暖光球（紫羅蘭 / 琥珀微光）
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [Color.purple.opacity(scheme == .dark ? 0.22 : 0.11), .clear],
-                            center: .center, startRadius: 10, endRadius: w * 0.6
-                        )
-                    )
-                    .frame(width: w * 1.0, height: w * 1.0)
-                    .offset(x: animate ? -w * 0.05 : w * 0.2, y: animate ? h * 0.62 : h * 0.5)
+                }
+                .ignoresSafeArea()
             }
-            .ignoresSafeArea()
         }
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 8.5).repeatForever(autoreverses: true)) {
+            guard !reduceMotion, !reduceTransparency else { return }
+            withAnimation(.easeInOut(duration: 9.0).repeatForever(autoreverses: true)) {
                 animate = true
             }
         }
     }
 }
-// MARK: - 2. 液態玻璃卡片與膠囊修飾器
+// MARK: - 2. 內容層卡片與功能層懸浮膠囊修飾器（Apple HIG 兩層架構分離）
 struct LiquidGlassCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let interactive: Bool
@@ -71,24 +81,18 @@ struct LiquidGlassCardModifier: ViewModifier {
             .background(
                 reduceTransparency
                     ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
-                    : AnyShapeStyle(.ultraThinMaterial),
+                    : AnyShapeStyle(.regularMaterial),
                 in: shape
             )
             .overlay(
                 shape.stroke(
-                    LinearGradient(
-                        colors: contrast == .increased
-                            ? [Color.primary.opacity(0.45), Color.primary.opacity(0.25)]
-                            : (scheme == .dark
-                                ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
-                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: contrast == .increased ? 1.5 : 1
+                    contrast == .increased
+                        ? Color.primary.opacity(0.45)
+                        : (scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08)),
+                    lineWidth: contrast == .increased ? 1.5 : 0.75
                 )
             )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 12, x: 0, y: 6)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.22 : 0.04), radius: 8, x: 0, y: 4)
     }
 }
 
@@ -103,26 +107,21 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
             .background(
                 reduceTransparency
                     ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
-                    : AnyShapeStyle(.ultraThinMaterial),
+                    : AnyShapeStyle(.thinMaterial),
                 in: Capsule()
             )
             .overlay(
                 Capsule().stroke(
-                    LinearGradient(
-                        colors: contrast == .increased
-                            ? [Color.primary.opacity(0.45), Color.primary.opacity(0.25)]
-                            : (scheme == .dark
-                                ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
-                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)]),
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: contrast == .increased ? 1.5 : 1
+                    contrast == .increased
+                        ? Color.primary.opacity(0.5)
+                        : (scheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.10)),
+                    lineWidth: contrast == .increased ? 1.5 : 0.75
                 )
             )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.05), radius: 8, x: 0, y: 4)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 8, x: 0, y: 4)
     }
 }
+
 // MARK: - 3. 水滴彈性按鈕樣式
 struct LiquidSpringButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -137,8 +136,7 @@ struct LiquidSpringButtonStyle: ButtonStyle {
             )
     }
 }
-
-// MARK: - 4. 液態滑動確認條（防誤刪）
+// MARK: - 4. 液態滑動確認條（防誤刪 + VoiceOver 輔具支援）
 struct LiquidSlideToConfirm: View {
     let title: String
     let icon: String
@@ -171,7 +169,7 @@ struct LiquidSlideToConfirm: View {
                     .fill(accentColor)
                     .frame(width: knobSize, height: knobSize)
                     .overlay(Image(systemName: icon).foregroundColor(.white).font(.headline))
-                    .shadow(color: accentColor.opacity(0.4), radius: 6, y: 2)
+                    .shadow(color: accentColor.opacity(0.35), radius: 6, y: 2)
                     .padding(.leading, 4)
                     .offset(x: dragOffset)
                     .gesture(
@@ -183,14 +181,7 @@ struct LiquidSlideToConfirm: View {
                             .onEnded { _ in
                                 guard !confirmed else { return }
                                 if dragOffset > maxDrag * 0.82 {
-                                    confirmed = true
-                                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                                    withAnimation(reduceMotion ? nil : .spring()) { dragOffset = maxDrag }
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                        onConfirm()
-                                        dragOffset = 0
-                                        confirmed = false
-                                    }
+                                    triggerConfirm(maxDrag: maxDrag)
                                 } else {
                                     withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.7)) {
                                         dragOffset = 0
@@ -200,8 +191,27 @@ struct LiquidSlideToConfirm: View {
                     )
             }
             .frame(height: height)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(title)
+            .accessibilityHint("向右滑動或向上調整以確認執行")
+            .accessibilityAdjustableAction { direction in
+                if direction == .increment && !confirmed {
+                    triggerConfirm(maxDrag: maxDrag)
+                }
+            }
         }
         .frame(height: 52)
+    }
+
+    private func triggerConfirm(maxDrag: CGFloat) {
+        confirmed = true
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(reduceMotion ? nil : .spring()) { dragOffset = maxDrag }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            onConfirm()
+            dragOffset = 0
+            confirmed = false
+        }
     }
 }
 

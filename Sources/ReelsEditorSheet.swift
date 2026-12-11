@@ -17,6 +17,10 @@ struct ReelsEditorSheet: View {
     var onSendToCompressor: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let brandAccent = AppThemeTokens.brandAccent(for: .dark)
+    private let signalDestructive = AppThemeTokens.signalDestructive(for: .dark)
 
     @State private var segments: [VideoClipSegment] = []
     @State private var subtitles: [SubtitleOverlayItem] = []
@@ -37,7 +41,7 @@ struct ReelsEditorSheet: View {
     @State private var totalDuration: Double = 0.2
     @State private var timeObserver: Any?
 
-    @State private var activeDock: Int = -1 // -1: 收起面板, 0: 音訊, 1: 文字, 2: AI語音, 3: IG濾鏡, 4: 特效, 5: 貼圖
+    @State private var activeDock: Int = -1
     @State private var textInput: String = ""
     @State private var textColor: SubtitleColorOption = .white
     @State private var aiLocale: String = "zh-HK"
@@ -51,6 +55,7 @@ struct ReelsEditorSheet: View {
     @State private var toastMsg: String? = nil
     @State private var exportedID: String? = nil
     @State private var showCompressAlert = false
+    @State private var showExitConfirm = false
 
     private let stickerPalette = ["🔥", "😂", "❤️", "✨", "👏", "😍", "🎉", "💯", "🎬", "🇭🇰", "🍜", "☕️"]
 
@@ -59,16 +64,19 @@ struct ReelsEditorSheet: View {
             Color.black.ignoresSafeArea()
 
             VStack(spacing: 10) {
-                // 1. 頂部 IG Edits 極簡導航列
                 HStack {
                     Button {
-                        cleanup()
-                        dismiss()
+                        if !subtitles.isEmpty || !stickers.isEmpty || !audioTracks.isEmpty || segments.count > initialVideos.count {
+                            showExitConfirm = true
+                        } else {
+                            cleanup()
+                            dismiss()
+                        }
                     } label: {
                         Image(systemName: "xmark")
                             .font(.headline)
                             .foregroundColor(.white)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .background(Color.white.opacity(0.14))
                             .clipShape(Circle())
                     }
@@ -78,7 +86,7 @@ struct ReelsEditorSheet: View {
 
                     HStack(spacing: 6) {
                         Image(systemName: "film.stack")
-                            .foregroundColor(.pink)
+                            .foregroundColor(brandAccent)
                         Text("Reels 極速模式")
                             .font(.subheadline.bold())
                             .foregroundColor(.white)
@@ -99,14 +107,13 @@ struct ReelsEditorSheet: View {
                         .font(.subheadline.bold())
                         .foregroundColor(.white)
                         .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(segments.isEmpty || isExporting ? Color.gray : Color.blue)
+                        .background(segments.isEmpty || isExporting ? Color.gray : brandAccent)
                         .clipShape(Capsule())
                     }
                     .disabled(segments.isEmpty || isExporting)
                 }
                 .padding(.horizontal, 14)
 
-                // 2. 全屏 9:16 豎屏預覽主舞台
                 GeometryReader { geo in
                     ZStack {
                         RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -115,7 +122,7 @@ struct ReelsEditorSheet: View {
                         RawAVPlayerLayerView(player: player, gravity: .resizeAspect)
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-                        // 可拖動文字層
+
                         ForEach(subtitles.indices, id: \.self) { idx in
                             let sub = subtitles[idx]
                             if currentTime >= sub.startSec && currentTime <= sub.endSec {
@@ -124,7 +131,7 @@ struct ReelsEditorSheet: View {
                                     .foregroundColor(Color(sub.color.uiColor))
                                     .shadow(color: .black, radius: 3, x: 1, y: 1)
                                     .padding(.horizontal, 8).padding(.vertical, 4)
-                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(selectedSubID == sub.id ? Color.yellow : Color.clear, lineWidth: 1.5))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(selectedSubID == sub.id ? brandAccent : Color.clear, lineWidth: 1.5))
                                     .position(x: geo.size.width * sub.posX, y: geo.size.height * sub.posY)
                                     .onTapGesture { selectedSubID = sub.id; activeDock = 1 }
                                     .gesture(DragGesture().onChanged { v in
@@ -135,13 +142,12 @@ struct ReelsEditorSheet: View {
                             }
                         }
 
-                        // 可拖動 Emoji 貼圖層
                         ForEach(stickers.indices, id: \.self) { idx in
                             let st = stickers[idx]
                             Text(st.emoji)
                                 .font(.system(size: 52 * st.scale))
                                 .padding(4)
-                                .overlay(Circle().stroke(selectedStickerID == st.id ? Color.cyan : Color.clear, lineWidth: 1.5))
+                                .overlay(Circle().stroke(selectedStickerID == st.id ? brandAccent : Color.clear, lineWidth: 1.5))
                                 .position(x: geo.size.width * st.posX, y: geo.size.height * st.posY)
                                 .onTapGesture { selectedStickerID = st.id; activeDock = 5 }
                                 .gesture(DragGesture().onChanged { v in
@@ -152,19 +158,18 @@ struct ReelsEditorSheet: View {
                         }
                     }
                     .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.2)) { activeDock = -1 }
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { activeDock = -1 }
                     }
                 }
                 .aspectRatio(9.0 / 16.0, contentMode: .fit)
                 .frame(maxHeight: 370)
 
-                // 3. 播放控制與時間碼列（仿 IG Edits 中央列）
                 HStack {
                     Button { togglePlay() } label: {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                             .font(.headline)
                             .foregroundColor(.white)
-                            .frame(width: 38, height: 38)
+                            .frame(width: 44, height: 44)
                             .background(Color.white.opacity(0.14))
                             .clipShape(Circle())
                     }
@@ -186,27 +191,26 @@ struct ReelsEditorSheet: View {
                         } label: {
                             Image(systemName: "trash")
                                 .font(.subheadline)
-                                .foregroundColor(.red)
-                                .frame(width: 38, height: 38)
+                                .foregroundColor(signalDestructive)
+                                .frame(width: 44, height: 44)
                                 .background(Color.white.opacity(0.12))
                                 .clipShape(Circle())
                         }
+                        .accessibilityLabel("刪除目前片段")
                     } else {
-                        Color.clear.frame(width: 38, height: 38)
+                        Color.clear.frame(width: 44, height: 44)
                     }
                 }
                 .padding(.horizontal, 18)
 
-                // 4. 仿 IG Edits 膠囊時間軸 ＋ 右側大「＋」加片按鈕
                 reelsTimelineStrip
-                // 5. 展開的工具抽屜
+
                 if activeDock != -1 {
                     reelsToolDrawer
                         .padding(.horizontal, 12)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
 
-                // 6. 底部 6 大快捷功能膠囊列（完全還原 IG Edits 底部列）
                 reelsBottomDockBar
                     .padding(.horizontal, 10)
                     .padding(.bottom, 6)
@@ -241,7 +245,7 @@ struct ReelsEditorSheet: View {
                 }
                 await MainActor.run {
                     addVideoItems = []
-                    showBanner("✅ 已加入新片段")
+                    showBanner("已加入新片段")
                     rebuildPreview()
                 }
             }
@@ -260,7 +264,7 @@ struct ReelsEditorSheet: View {
                         if exp.status == .completed {
                             await MainActor.run {
                                 audioTracks = [AudioTrackItem(name: "提取影片配樂", url: saved.url, sandboxFileName: saved.fileName, startSec: 0, durationSec: d)]
-                                showBanner("🎵 已從影片提取配樂")
+                                showBanner("已從影片提取配樂")
                                 rebuildPreview()
                             }
                         }
@@ -268,6 +272,10 @@ struct ReelsEditorSheet: View {
                 }
                 await MainActor.run { bgmVideoItem = nil }
             }
+        }
+        .confirmationDialog("尚未匯出影片，確定要離開 Reels 編輯器嗎？", isPresented: $showExitConfirm, titleVisibility: .visible) {
+            Button("直接離開", role: .destructive) { cleanup(); dismiss() }
+            Button("繼續編輯", role: .cancel) {}
         }
         .confirmationDialog("Reels 匯出成功！是否送入壓縮器瘦身？", isPresented: $showCompressAlert, titleVisibility: .visible) {
             Button("送入壓縮器瘦身") {
@@ -279,7 +287,6 @@ struct ReelsEditorSheet: View {
         .onDisappear { cleanup() }
     }
 
-    // MARK: - 仿 IG Edits 時間軸 ＋ 右側大「＋」加片按鈕
     private var reelsTimelineStrip: some View {
         HStack(spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -310,7 +317,6 @@ struct ReelsEditorSheet: View {
             .background(Color.white.opacity(0.06))
             .cornerRadius(12)
 
-            // 右側白色大「＋」加片掣（還原你第 2、3 張截圖）
             PhotosPicker(selection: $addVideoItems, maxSelectionCount: 8, matching: .videos) {
                 Image(systemName: "plus")
                     .font(.title3.bold())
@@ -319,11 +325,11 @@ struct ReelsEditorSheet: View {
                     .background(Color.white)
                     .cornerRadius(12)
             }
+            .accessibilityLabel("加入新影片片段")
         }
         .padding(.horizontal, 14)
     }
 
-    // MARK: - 底部 6 大快捷膠囊列
     private var reelsBottomDockBar: some View {
         let tabs: [(String, String, Int)] = [
             ("音訊", "music.note", 0),
@@ -337,13 +343,13 @@ struct ReelsEditorSheet: View {
             ForEach(tabs, id: \.2) { title, icon, idx in
                 let isSel = activeDock == idx
                 Button {
-                    withAnimation(.spring(response: 0.28)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.28)) {
                         activeDock = (activeDock == idx) ? -1 : idx
                     }
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: icon).font(.system(size: 16, weight: .semibold))
-                        Text(title).font(.system(size: 10, weight: .bold))
+                        Image(systemName: icon).font(.callout.weight(.semibold))
+                        Text(title).font(.caption2.bold()).minimumScaleFactor(0.75).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -355,15 +361,14 @@ struct ReelsEditorSheet: View {
         }
     }
 
-    // MARK: - 工具抽屜內容
     @ViewBuilder
     private var reelsToolDrawer: some View {
         VStack(spacing: 8) {
             if activeDock == 0 {
                 HStack(spacing: 10) {
-                    Button("+ 音樂檔") { showAudioImporter = true }.buttonStyle(.borderedProminent).tint(.orange).font(.caption.bold())
+                    Button("+ 音樂檔") { showAudioImporter = true }.buttonStyle(.borderedProminent).tint(brandAccent).font(.caption.bold())
                     PhotosPicker(selection: $bgmVideoItem, matching: .videos) {
-                        Label("影片抽音", systemImage: "film").font(.caption.bold()).padding(7).background(Color.purple.opacity(0.3)).foregroundColor(.purple).cornerRadius(8)
+                        Label("影片抽音", systemImage: "film").font(.caption.bold()).padding(7).background(brandAccent.opacity(0.22)).foregroundColor(brandAccent).cornerRadius(8)
                     }
                     Toggle("原聲靜音", isOn: $muteOriginal).font(.caption).onChange(of: muteOriginal) { _, _ in rebuildPreview() }
                 }
@@ -377,7 +382,7 @@ struct ReelsEditorSheet: View {
                         guard !textInput.isEmpty else { return }
                         let sub = SubtitleOverlayItem(text: textInput, startSec: 0, endSec: max(2.0, totalDuration), fontSize: 42, color: textColor, posX: 0.5, posY: 0.72)
                         subtitles.append(sub); selectedSubID = sub.id; textInput = ""
-                    }.buttonStyle(.borderedProminent).tint(.pink)
+                    }.buttonStyle(.borderedProminent).tint(brandAccent)
                 }
             } else if activeDock == 2 {
                 HStack {
@@ -391,9 +396,10 @@ struct ReelsEditorSheet: View {
                             if isGeneratingAI { ProgressView().scaleEffect(0.75) }
                             Image(systemName: "sparkles")
                             Text(isGeneratingAI ? "聽寫中…" : "一鍵 AI 上字幕")
-                        }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6).background(Color.blue).foregroundColor(.white).clipShape(Capsule())
+                        }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6).background(brandAccent).foregroundColor(.white).clipShape(Capsule())
                     }.disabled(isGeneratingAI)
                 }
+
             } else if activeDock == 3 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -404,7 +410,7 @@ struct ReelsEditorSheet: View {
                             } label: {
                                 Text(style.rawValue).font(.caption.bold())
                                     .padding(.horizontal, 12).padding(.vertical, 7)
-                                    .background(igFilter == style ? Color.pink : Color.white.opacity(0.15))
+                                    .background(igFilter == style ? brandAccent : Color.white.opacity(0.15))
                                     .foregroundColor(.white).clipShape(Capsule())
                             }
                         }
@@ -427,7 +433,7 @@ struct ReelsEditorSheet: View {
                             } label: { Text(em).font(.title2) }
                         }
                         if let sid = selectedStickerID, let idx = stickers.firstIndex(where: { $0.id == sid }) {
-                            Button(role: .destructive) { stickers.remove(at: idx); selectedStickerID = nil } label: { Image(systemName: "trash") }
+                            Button(role: .destructive) { stickers.remove(at: idx); selectedStickerID = nil } label: { Image(systemName: "trash").foregroundColor(signalDestructive) }
                         }
                     }
                 }
@@ -437,10 +443,9 @@ struct ReelsEditorSheet: View {
         .liquidGlassCard(cornerRadius: 16, interactive: true)
     }
 
-    // MARK: - 播放、AI 字幕與 9:16 渲染匯出邏輯
     private func showBanner(_ msg: String) {
-        withAnimation { toastMsg = msg }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { withAnimation { toastMsg = nil } }
+        withAnimation(reduceMotion ? nil : .spring()) { toastMsg = msg }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { withAnimation(reduceMotion ? nil : .spring()) { toastMsg = nil } }
     }
 
     private func loadInitialVideos() async {
@@ -533,10 +538,10 @@ struct ReelsEditorSheet: View {
                 await MainActor.run {
                     subtitles.append(contentsOf: subs)
                     isGeneratingAI = false
-                    showBanner("✅ 已生成 \(subs.count) 條字幕")
+                    showBanner("已生成 \(subs.count) 條字幕")
                 }
             } else {
-                await MainActor.run { isGeneratingAI = false; showBanner("⚠️ 未偵測到清晰人聲") }
+                await MainActor.run { isGeneratingAI = false; showBanner("未偵測到清晰人聲") }
             }
         }
     }
@@ -551,7 +556,7 @@ struct ReelsEditorSheet: View {
                 let d = max(1.0, CMTimeGetSeconds((try? await AVURLAsset(url: saved.url).load(.duration)) ?? .zero))
                 await MainActor.run {
                     audioTracks = [AudioTrackItem(name: u.lastPathComponent, url: saved.url, sandboxFileName: saved.fileName, startSec: 0, durationSec: d)]
-                    showBanner("🎵 已加入背景音樂")
+                    showBanner("已加入背景音樂")
                     rebuildPreview()
                 }
             }
@@ -579,7 +584,7 @@ struct ReelsEditorSheet: View {
 
     private func exportReels() {
         isExporting = true
-        showBanner("🎬 正在渲染 9:16 Reels…")
+        showBanner("正在渲染 9:16 Reels…")
         Task {
             if let built = try? await CapCutProjectEngine.buildComposition(segments: segments, muteOriginal: muteOriginal, originalVol: 1.0, audioTracks: audioTracks),
                let vComp = try? await buildReelsVideoComposition(comp: built.0, windows: built.2, isPreview: false),
@@ -590,7 +595,7 @@ struct ReelsEditorSheet: View {
                     showCompressAlert = true
                 }
             } else {
-                await MainActor.run { isExporting = false; showBanner("❌ 匯出失敗") }
+                await MainActor.run { isExporting = false; showBanner("匯出失敗") }
             }
         }
     }

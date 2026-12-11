@@ -1,77 +1,5 @@
-import SwiftUI
-import Photos
-import Vision
-
-struct SimilarPhotoGroup: Identifiable {
-    let id = UUID()
-    let items: [MediaItem]
-    let bestID: String
-    var redundantIDs: [String] { items.map(\.id).filter { $0 != bestID } }
-}
-
-enum AIPhotoCleanerEngine {
-    static func scanSimilarGroups(from allItems: [MediaItem], limit: Int = 250, onProgress: @escaping (String) -> Void) async -> [SimilarPhotoGroup] {
-        let photos = Array(allItems.filter { !$0.isVideo }.prefix(limit))
-        guard photos.count >= 2 else { return [] }
-
-        var features: [(item: MediaItem, print: VNFeaturePrintObservation, faceScore: Float)] = []
-        let opts = PHImageRequestOptions()
-        opts.deliveryMode = .fastFormat
-        opts.isSynchronous = true
-        opts.resizeMode = .fast
-
-        for (idx, item) in photos.enumerated() {
-            if Task.isCancelled { return [] }
-            if idx % 15 == 0 {
-                await MainActor.run { onProgress("AI 正在分析特徵 (\(idx + 1)/\(photos.count))…") }
-            }
-            _ = autoreleasepool {
-                PHImageManager.default().requestImage(for: item.asset, targetSize: CGSize(width: 256, height: 256), contentMode: .aspectFit, options: opts) { img, _ in
-                    guard let cg = img?.cgImage else { return }
-                    let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-                    let fpReq = VNGenerateImageFeaturePrintRequest()
-                    let faceReq = VNDetectFaceCaptureQualityRequest()
-                    try? handler.perform([fpReq, faceReq])
-                    if let obs = fpReq.results?.first {
-                        let q = faceReq.results?.map { $0.faceCaptureQuality ?? 0 }.max() ?? 0
-                        features.append((item, obs, q))
-                    }
-                }
-            }
-        }
-
-        var used = Set<String>()
-        var groups: [SimilarPhotoGroup] = []
-
-        for i in 0..<features.count {
-            let base = features[i]
-            if used.contains(base.item.id) { continue }
-            var cluster = [base]
-
-            for j in (i + 1)..<features.count {
-                let cand = features[j]
-                if used.contains(cand.item.id) { continue }
-                if j - i > 30 { break }
-                var dist: Float = 99
-                try? base.print.computeDistance(&dist, to: cand.print)
-                if dist < 0.62 {
-                    cluster.append(cand)
-                }
-            }
-
-            if cluster.count >= 2 {
-                cluster.forEach { used.insert($0.item.id) }
-                let best = cluster.max { a, b in
-                    if abs(a.faceScore - b.faceScore) > 0.05 { return a.faceScore < b.faceScore }
-                    return a.item.fileSize < b.item.fileSize
-                } ?? cluster[0]
-                groups.append(SimilarPhotoGroup(items: cluster.map(\.item), bestID: best.item.id))
-            }
-        }
-        return groups
-    }
-}
 struct AICleanerSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
     @Environment(\.dismiss) private var dismiss
@@ -80,6 +8,10 @@ struct AICleanerSheet: View {
     @State private var scanStatus = ""
     @State private var groups: [SimilarPhotoGroup] = []
     @State private var checkedIDs: Set<String> = []
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
+    private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
 
     var body: some View {
         NavigationStack {
@@ -96,11 +28,12 @@ struct AICleanerSheet: View {
                 }
             }
             .liquidAmbientBackground()
-            .navigationTitle(isEN ? "AI Smart Photo Cleaner" : "✨ AI 相似連拍清理")
+            .navigationTitle(isEN ? "AI Smart Cleaner" : "AI 相似連拍清理")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(isEN ? "Done" : "完成") { dismiss() }
+                        .foregroundColor(brandAccent)
                 }
             }
             .onAppear { if groups.isEmpty { startScan() } }
@@ -110,10 +43,10 @@ struct AICleanerSheet: View {
     private var emptyStateView: some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "sparkles").font(.system(size: 44)).foregroundColor(.purple)
+            Image(systemName: "sparkles").font(.largeTitle).foregroundColor(brandAccent)
             Text(isEN ? "No Duplicate Shots Found" : "相簿好整齊，未發現重複連拍相！").font(.headline)
             Button(isEN ? "Rescan Recent 250 Photos" : "重新掃描最近 250 張相片") { startScan() }
-                .buttonStyle(.borderedProminent).tint(.purple)
+                .buttonStyle(.borderedProminent).tint(brandAccent)
             Spacer()
         }
     }
@@ -126,7 +59,9 @@ struct AICleanerSheet: View {
                 Spacer()
                 Button(isEN ? "Select All Redundant" : "全選重複相") {
                     checkedIDs = Set(groups.flatMap(\.redundantIDs))
-                }.font(.caption.bold())
+                }
+                .font(.caption.bold())
+                .foregroundColor(brandAccent)
             }
             .padding(.horizontal)
 
@@ -143,7 +78,7 @@ struct AICleanerSheet: View {
                 LiquidSlideToConfirm(
                     title: isEN ? "Slide to Delete \(checkedIDs.count) Duplicates" : "向右滑動清理 \(checkedIDs.count) 張重複相",
                     icon: "trash.fill",
-                    accentColor: .red
+                    accentColor: signalDestructive
                 ) {
                     deleteChecked()
                 }
@@ -167,16 +102,12 @@ struct AICleanerSheet: View {
             }
         }
         .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .liquidGlassCard(cornerRadius: 18, interactive: false)
     }
 
     private func photoThumbnailCard(item: MediaItem, isBest: Bool) -> some View {
         let isChecked = checkedIDs.contains(item.id)
-        let borderColor: Color = isBest ? .green : (isChecked ? .red : .clear)
+        let borderColor: Color = isBest ? signalSuccess : (isChecked ? signalDestructive : .clear)
         return ZStack(alignment: .topTrailing) {
             MediaThumbnailCell(item: item, isSelected: false)
                 .frame(width: 96, height: 112)
@@ -187,18 +118,18 @@ struct AICleanerSheet: View {
                 }
 
             if isBest {
-                Text("✨ 最佳")
-                    .font(.system(size: 10, weight: .bold))
+                Text("最佳")
+                    .font(.caption2.bold())
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(Color.green)
+                    .background(signalSuccess)
                     .foregroundColor(.white)
                     .clipShape(Capsule())
                     .padding(5)
             } else {
                 Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundColor(isChecked ? .red : .white)
+                    .foregroundColor(isChecked ? signalDestructive : .white)
                     .shadow(radius: 2)
                     .padding(6)
             }
@@ -231,6 +162,7 @@ struct AICleanerSheet: View {
                 PHAssetChangeRequest.deleteAssets(assetsToDelete as NSFastEnumeration)
             }
             await MainActor.run {
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
                 checkedIDs.removeAll()
                 vm.loadPhotoLibrary(force: true)
                 dismiss()

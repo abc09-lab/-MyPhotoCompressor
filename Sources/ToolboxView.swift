@@ -2,6 +2,7 @@ import SwiftUI
 import Photos
 
 struct ToolboxTabView: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
     let onOpenBrowser: () -> Void
@@ -20,6 +21,7 @@ struct ToolboxTabView: View {
         var id: Int { hashValue }
     }
 
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
     private var photos: [MediaItem] { vm.selectedItemsList.filter { !$0.isVideo } }
     private var videos: [MediaItem] { vm.selectedItemsList.filter { $0.isVideo } }
     private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
@@ -32,7 +34,7 @@ struct ToolboxTabView: View {
                         HStack(spacing: 12) {
                             Image(systemName: vm.selectedIDs.isEmpty ? "photo.badge.plus" : "checkmark.circle.fill")
                                 .font(.title2)
-                                .foregroundColor(.accentColor)
+                                .foregroundColor(brandAccent)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(vm.selectedIDs.isEmpty ? (isEN ? "Pick Media First" : "尚未挑選相片或影片") : (isEN ? "\(vm.selectedIDs.count) Selected" : "已挑選 \(vm.selectedIDs.count) 個項目"))
                                     .font(.headline)
@@ -49,6 +51,7 @@ struct ToolboxTabView: View {
                         .liquidGlassCard(cornerRadius: 18, interactive: true)
                     }
                     .buttonStyle(LiquidSpringButtonStyle())
+
                     LazyVGrid(columns: cols, spacing: 12) {
                         ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", disabled: false) {
                             activeSheetTool = .collage
@@ -88,12 +91,12 @@ struct ToolboxTabView: View {
                 case .reels:
                     ReelsEditorSheet(initialVideos: videos, isEN: isEN) { newLocalId in
                         activeFullScreenTool = nil
-                        onJumpToCompress?(newLocalId)
+                        onJumpToCompress?(newAssetId: newLocalId)
                     }
                 case .videoClip:
                     VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in
                         activeFullScreenTool = nil
-                        onJumpToCompress?(newLocalId)
+                        onJumpToCompress?(newAssetId: newLocalId)
                     }
                 }
             }
@@ -121,28 +124,30 @@ struct ToolboxTabView: View {
 }
 
 struct ToolCard: View {
+    @Environment(\.colorScheme) private var scheme
     let title: String
     let icon: String
     let disabled: Bool
     let action: () -> Void
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
 
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
                 Image(systemName: icon)
                     .font(.title2.bold())
-                    .foregroundColor(disabled ? .secondary : .accentColor)
-                    .frame(width: 42, height: 42)
-                    .background(disabled ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.14))
-                    .cornerRadius(12)
+                    .foregroundColor(disabled ? .secondary : brandAccent)
+                    .padding(10)
+                    .background(disabled ? Color.secondary.opacity(0.12) : brandAccent.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Text(title)
                     .font(.subheadline.bold())
                     .foregroundColor(disabled ? .secondary : .primary)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .liquidGlassCard(cornerRadius: 18, interactive: !disabled)
             .opacity(disabled ? 0.6 : 1)
         }
         .buttonStyle(LiquidSpringButtonStyle())
@@ -151,18 +156,21 @@ struct ToolCard: View {
 }
 
 struct ToolRow: View {
+    @Environment(\.colorScheme) private var scheme
     let title: String
     let icon: String
     let action: () -> Void
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .foregroundColor(.accentColor)
-                    .frame(width: 34, height: 34)
-                    .background(Color.accentColor.opacity(0.14))
-                    .cornerRadius(10)
+                    .foregroundColor(brandAccent)
+                    .padding(8)
+                    .background(brandAccent.opacity(0.14))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Text(title)
                     .font(.subheadline.bold())
                     .foregroundColor(.primary)
@@ -172,18 +180,19 @@ struct ToolRow: View {
                     .foregroundColor(.secondary)
             }
             .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .liquidGlassCard(cornerRadius: 16, interactive: true)
         }
         .buttonStyle(LiquidSpringButtonStyle())
     }
 }
 
 struct AudioExtractSheet: View {
+    @Environment(\.colorScheme) private var scheme
     let video: MediaItem?, isEN: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var name = "Extracted_Audio"
     @State private var status = ""
+    @State private var isSuccess = false
     @State private var url: URL?
 
     var body: some View {
@@ -192,13 +201,23 @@ struct AudioExtractSheet: View {
                 TextField(isEN ? "Filename" : "輸入音訊檔名", text: $name)
                 Button(isEN ? "Extract .m4a" : "開始提取無損 .m4a") {
                     guard let v = video else { return }
+                    isSuccess = false
                     status = isEN ? "Extracting..." : "正在提取..."
                     Task {
                         let res = await MediaToolsEngine.extractAudioM4A(from: v.asset, outputName: name)
-                        await MainActor.run { url = res; status = res != nil ? "✅ 已存至檔案 App" : "❌ 失敗" }
+                        await MainActor.run {
+                            url = res
+                            isSuccess = (res != nil)
+                            status = res != nil ? (isEN ? "Saved to Files App" : "已存至檔案 App") : (isEN ? "Extraction failed" : "提取失敗")
+                        }
                     }
                 }
-                if !status.isEmpty { Text(status).font(.caption).foregroundColor(.green) }
+                .foregroundColor(AppThemeTokens.brandAccent(for: scheme))
+                if !status.isEmpty {
+                    Label(status, systemImage: isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(isSuccess ? AppThemeTokens.signalSuccess(for: scheme) : AppThemeTokens.signalDestructive(for: scheme))
+                }
                 if let u = url { ShareLink(item: u) }
             }
             .navigationTitle(isEN ? "Extract Audio" : "提取純音訊")
@@ -210,10 +229,13 @@ struct AudioExtractSheet: View {
         }
     }
 }
+
 struct OCRScannerSheet: View {
+    @Environment(\.colorScheme) private var scheme
     let photo: MediaItem?, isEN: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var copied = false
 
     var body: some View {
         NavigationStack {
@@ -221,13 +243,19 @@ struct OCRScannerSheet: View {
                 TextEditor(text: $text)
                     .scrollContentBackground(.hidden)
                     .padding(10)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                    .liquidGlassCard(cornerRadius: 14, interactive: false)
                     .padding()
-                Button(isEN ? "Copy Text" : "一鍵複製文字") {
+                Button {
                     UIPasteboard.general.string = text
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                } label: {
+                    Label(copied ? (isEN ? "Copied" : "已複製") : (isEN ? "Copy Text" : "一鍵複製文字"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.headline)
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(AppThemeTokens.brandAccent(for: scheme))
                 .padding(.bottom)
             }
             .navigationTitle(isEN ? "Offline OCR" : "離線掃字")
@@ -241,7 +269,7 @@ struct OCRScannerSheet: View {
                 Task {
                     if let img = await CollageAndColorEngine.loadImages(from: [p]).first {
                         let res = await MediaToolsEngine.recognizeText(from: img)
-                        await MainActor.run { text = res.isEmpty ? "（未偵測到文字）" : res }
+                        await MainActor.run { text = res.isEmpty ? (isEN ? "(No text detected)" : "（未偵測到文字）") : res }
                     }
                 }
             }
@@ -250,9 +278,11 @@ struct OCRScannerSheet: View {
 }
 
 struct QRGeneratorSheet: View {
+    @Environment(\.colorScheme) private var scheme
     let isEN: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var input = "MyPhotoCompressor"
+    @State private var saved = false
 
     var body: some View {
         NavigationStack {
@@ -260,9 +290,15 @@ struct QRGeneratorSheet: View {
                 TextField(isEN ? "URL or Text" : "輸入網址或文字", text: $input)
                 if let img = MediaToolsEngine.generateQRCode(from: input) {
                     HStack { Spacer(); Image(uiImage: img).interpolation(.none).resizable().frame(width: 180, height: 180); Spacer() }
-                    Button(isEN ? "Save to Photos" : "儲存至相片 App") {
+                    Button {
                         PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: img) }
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        saved = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { saved = false }
+                    } label: {
+                        Label(saved ? (isEN ? "Saved to Photos" : "已儲存至相片") : (isEN ? "Save to Photos" : "儲存至相片 App"), systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
                     }
+                    .foregroundColor(AppThemeTokens.brandAccent(for: scheme))
                 }
             }
             .navigationTitle("QR Code")

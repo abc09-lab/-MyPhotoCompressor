@@ -2,6 +2,7 @@ import SwiftUI
 import Photos
 
 struct MediaBrowserSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) var dismiss
     @Binding var selectedIDs: Set<String>
     @Binding var isLoading: Bool
@@ -21,14 +22,17 @@ struct MediaBrowserSheet: View {
     @State private var previewTarget: MediaItem?
     @State private var isDragSelectMode = false
     @State private var showOnlySelected = false
+    @State private var showDeleteConfirm = false
     @State private var itemFrames: [String: CGRect] = [:]
     @State private var gridHeight: CGFloat = 600
     @StateObject private var dragCtrl = DragScrollController()
 
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
+
+    /// 自適應多欄：標準 iPhone 維持 3 欄，iPhone Duo 展開或 iPad 自動擴展
     private let columns = [
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4),
-        GridItem(.flexible(), spacing: 4)
+        GridItem(.adaptive(minimum: 112, maximum: 180), spacing: 4)
     ]
 
     private var displayedItems: [MediaItem] {
@@ -56,6 +60,7 @@ struct MediaBrowserSheet: View {
                             withAnimation { showOnlySelected = false }
                         }
                         .buttonStyle(.borderedProminent)
+                        .tint(brandAccent)
                         .padding(.top, 8)
                     }
                     Spacer()
@@ -135,7 +140,7 @@ struct MediaBrowserSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: onReload) {
-                        Image(systemName: "arrow.clockwise")
+                        Label("重新掃描", systemImage: "arrow.clockwise")
                     }
                     .accessibilityLabel("重新掃描相簿")
                 }
@@ -144,7 +149,20 @@ struct MediaBrowserSheet: View {
                         dismiss()
                     }
                     .bold()
+                    .foregroundColor(brandAccent)
                 }
+            }
+            .confirmationDialog(
+                "確定要從系統相簿刪除這 \(selectedIDs.count) 個項目嗎？",
+                isPresented: $showDeleteConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("移至「最近刪除」", role: .destructive) {
+                    deleteAssets(items: filteredItems.filter { selectedIDs.contains($0.id) })
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("刪除後項目將移至 iOS「相片」App 的「最近刪除」相簿。")
             }
             .fullScreenCover(item: $previewTarget) { target in
                 let startIdx = displayedItems.firstIndex(where: { $0.id == target.id }) ?? 0
@@ -182,7 +200,7 @@ struct MediaBrowserSheet: View {
                         .bold()
                 }
                 .toggleStyle(.button)
-                .tint(.orange)
+                .tint(brandAccent)
             }
 
             ScrollView(.horizontal, showsIndicators: false) {
@@ -192,23 +210,24 @@ struct MediaBrowserSheet: View {
                             Button(sz.rawValue) { minSizeFilter = sz }
                         }
                     } label: {
-                        Label(minSizeFilter.rawValue, systemImage: "internaldrive")
-                            .font(.caption)
-                            .padding(6)
-                            .background(minSizeFilter != .all ? Color.orange.opacity(0.2) : Color(.systemGray5))
-                            .cornerRadius(8)
+                        filterChipLabel(
+                            text: minSizeFilter.rawValue,
+                            icon: "internaldrive",
+                            isActive: minSizeFilter != .all
+                        )
                     }
+
                     Menu {
                         Button("全部相簿") { selectedAlbum = nil }
                         ForEach(albums) { alb in
                             Button("\(alb.title) (\(alb.count))") { selectedAlbum = alb }
                         }
                     } label: {
-                        Label(selectedAlbum?.title ?? "全部相簿", systemImage: "rectangle.stack")
-                            .font(.caption)
-                            .padding(6)
-                            .background(selectedAlbum != nil ? Color.purple.opacity(0.2) : Color(.systemGray5))
-                            .cornerRadius(8)
+                        filterChipLabel(
+                            text: selectedAlbum?.title ?? "全部相簿",
+                            icon: "rectangle.stack",
+                            isActive: selectedAlbum != nil
+                        )
                     }
 
                     Menu {
@@ -216,11 +235,11 @@ struct MediaBrowserSheet: View {
                             Button(cat.rawValue) { sourceFilter = cat }
                         }
                     } label: {
-                        Label(sourceFilter.rawValue, systemImage: "camera.filters")
-                            .font(.caption)
-                            .padding(6)
-                            .background(Color(.systemGray5))
-                            .cornerRadius(8)
+                        filterChipLabel(
+                            text: sourceFilter.rawValue,
+                            icon: "camera.filters",
+                            isActive: sourceFilter != .all
+                        )
                     }
 
                     Menu {
@@ -228,28 +247,27 @@ struct MediaBrowserSheet: View {
                             Button(fmt) { formatFilter = fmt }
                         }
                     } label: {
-                        Label(formatFilter, systemImage: "doc.text")
-                            .font(.caption)
-                            .padding(6)
-                            .background(Color(.systemGray5))
-                            .cornerRadius(8)
+                        filterChipLabel(
+                            text: formatFilter,
+                            icon: "doc.text",
+                            isActive: formatFilter != "全部格式"
+                        )
                     }
 
                     Menu {
-                        ForEach(SortField.allCases, id: .self) { f in
+                        ForEach(SortField.allCases, id: \.self) { f in
                             Button(f.rawValue) { sortField = f }
                         }
                         Divider()
-                        ForEach(SortOrder.allCases, id: .self) { o in
+                        ForEach(SortOrder.allCases, id: \.self) { o in
                             Button(o.rawValue) { sortOrder = o }
                         }
                     } label: {
-                        Label("\(sortField.rawValue) \(sortOrder == .descending ? "↓" : "↑")", systemImage: "arrow.up.arrow.down")
-                            .font(.caption)
-                            .padding(6)
-                            .background(Color.blue.opacity(0.15))
-                            .foregroundColor(.blue)
-                            .cornerRadius(8)
+                        filterChipLabel(
+                            text: "\(sortField.rawValue) \(sortOrder == .descending ? "↓" : "↑")",
+                            icon: "arrow.up.arrow.down",
+                            isActive: true
+                        )
                     }
                 }
             }
@@ -264,6 +282,7 @@ struct MediaBrowserSheet: View {
                 }
                 .font(.caption)
                 .bold()
+                .foregroundColor(brandAccent)
 
                 if !selectedIDs.isEmpty {
                     Button("清空") {
@@ -276,13 +295,18 @@ struct MediaBrowserSheet: View {
             }
         }
         .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-        )
+        .liquidGlassCard(cornerRadius: 18, interactive: false)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
+    }
+
+    private func filterChipLabel(text: String, icon: String, isActive: Bool) -> some View {
+        Label(text, systemImage: icon)
+            .font(.caption)
+            .padding(6)
+            .background(isActive ? brandAccent.opacity(0.15) : Color(.systemGray5))
+            .foregroundColor(isActive ? brandAccent : .primary)
+            .cornerRadius(8)
     }
 
     private var bottomSelectionBar: some View {
@@ -313,7 +337,7 @@ struct MediaBrowserSheet: View {
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 48)
-                .foregroundColor(showOnlySelected ? .accentColor : .primary)
+                .foregroundColor(showOnlySelected ? brandAccent : .primary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidSpringButtonStyle())
@@ -322,11 +346,11 @@ struct MediaBrowserSheet: View {
                 .frame(height: 22)
 
             Button {
-                deleteAssets(items: filteredItems.filter { selectedIDs.contains($0.id) })
+                showDeleteConfirm = true
             } label: {
                 Image(systemName: "trash")
                     .font(.headline)
-                    .foregroundColor(.red)
+                    .foregroundColor(signalDestructive)
                     .frame(width: 48, height: 48)
                     .contentShape(Rectangle())
             }

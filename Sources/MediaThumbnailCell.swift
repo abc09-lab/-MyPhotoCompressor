@@ -2,12 +2,16 @@ import SwiftUI
 import Photos
 
 struct MediaThumbnailCell: View {
+    @Environment(\.colorScheme) private var scheme
     let item: MediaItem
     let isSelected: Bool
     var onToggleSelect: (() -> Void)? = nil
 
     @State private var thumbnail: UIImage?
     @State private var requestID: PHImageRequestID = PHInvalidImageRequestID
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
 
     private static let dateFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -32,7 +36,9 @@ struct MediaThumbnailCell: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.caption2.bold())
+                    .minimumScaleFactor(0.8)
+                    .lineLimit(1)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 2)
                     .background(Color.black.opacity(0.75))
@@ -40,10 +46,12 @@ struct MediaThumbnailCell: View {
                     .cornerRadius(4)
 
                 Text(item.formatExtension)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.caption2.weight(.semibold))
+                    .minimumScaleFactor(0.75)
+                    .lineLimit(1)
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
-                    .background(Color.blue.opacity(0.8))
+                    .background(brandAccent.opacity(0.88))
                     .foregroundColor(.white)
                     .cornerRadius(3)
             }
@@ -54,10 +62,13 @@ struct MediaThumbnailCell: View {
                 HStack(alignment: .bottom, spacing: 0) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.filename)
-                            .font(.system(size: 9, weight: .medium))
+                            .font(.caption2.weight(.medium))
+                            .minimumScaleFactor(0.75)
                             .lineLimit(1)
                         Text(Self.dateFormatter.string(from: item.creationDate))
-                            .font(.system(size: 8))
+                            .font(.caption2)
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
                             .opacity(0.85)
                     }
                     .foregroundColor(.white)
@@ -88,7 +99,7 @@ struct MediaThumbnailCell: View {
         .contentShape(Rectangle())
         .overlay(
             RoundedRectangle(cornerRadius: 4)
-                .stroke(isSelected ? Color.green : Color.clear, lineWidth: 3)
+                .stroke(isSelected ? signalSuccess : Color.clear, lineWidth: 3)
         )
         .cornerRadius(4)
         .accessibilityElement(children: .combine)
@@ -101,10 +112,10 @@ struct MediaThumbnailCell: View {
 
     private var checkmarkBadge: some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .foregroundColor(isSelected ? .green : .white)
-            .font(.system(size: 20, weight: .semibold))
+            .foregroundColor(isSelected ? signalSuccess : .white)
+            .font(.title3.weight(.semibold))
             .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
-            .frame(width: 36, height: 36)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
     }
 

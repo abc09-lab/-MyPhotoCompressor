@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ComparePreviewSheet: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.dismiss) var dismiss
     let item: MediaItem
     let format: PhotoOutputFormat
@@ -12,6 +13,9 @@ struct ComparePreviewSheet: View {
     @State private var origSize: Int = 0
     @State private var compSize: Int = 0
     @State private var splitRatio: CGFloat = 0.5
+
+    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
 
     var body: some View {
         NavigationStack {
@@ -31,8 +35,8 @@ struct ComparePreviewSheet: View {
                             .font(.headline)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .foregroundColor(.green)
-                            .background(Color.green.opacity(0.15), in: Capsule())
+                            .foregroundColor(signalSuccess)
+                            .background(signalSuccess.opacity(0.15), in: Capsule())
                         Spacer()
                         VStack {
                             Text("壓縮後效果")
@@ -40,15 +44,11 @@ struct ComparePreviewSheet: View {
                                 .foregroundColor(.secondary)
                             Text(ByteCountFormatter.string(fromByteCount: Int64(compSize), countStyle: .file))
                                 .bold()
-                                .foregroundColor(.blue)
+                                .foregroundColor(brandAccent)
                         }
                     }
                     .padding(12)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
+                    .liquidGlassCard(cornerRadius: 18, interactive: false)
                     .padding(.horizontal)
 
                     GeometryReader { geo in
@@ -70,10 +70,23 @@ struct ComparePreviewSheet: View {
                                     }
                                 )
 
-                            Rectangle()
-                                .fill(Color.yellow)
-                                .frame(width: 3, height: geo.size.height)
-                                .offset(x: geo.size.width * splitRatio)
+                            ZStack {
+                                Rectangle()
+                                    .fill(Color.white)
+                                    .frame(width: 2.5, height: geo.size.height)
+                                    .shadow(color: .black.opacity(0.45), radius: 3)
+                                Circle()
+                                    .fill(brandAccent)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(
+                                        Image(systemName: "arrow.left.and.right")
+                                            .font(.caption2.bold())
+                                            .foregroundColor(.white)
+                                    )
+                                    .overlay(Circle().stroke(Color.white, lineWidth: 2))
+                                    .shadow(color: .black.opacity(0.35), radius: 4)
+                            }
+                            .offset(x: (geo.size.width * splitRatio) - 14)
                         }
                         .contentShape(Rectangle())
                         .gesture(
@@ -82,12 +95,22 @@ struct ComparePreviewSheet: View {
                                     splitRatio = min(1.0, max(0.0, val.location.x / width))
                                 }
                         )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("畫質分屏對比滑桿")
+                        .accessibilityValue("原圖顯示比例 \(Int(splitRatio * 100))%")
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: splitRatio = min(1.0, splitRatio + 0.1)
+                            case .decrement: splitRatio = max(0.0, splitRatio - 0.1)
+                            @unknown default: break
+                            }
+                        }
                         .onChange(of: geo.size.width) { _, _ in
                             splitRatio = 0.5
                         }
                     }
 
-                    Text("👆 左右拖動黃色分隔線對比畫質（左：原圖 / 右：壓縮後）")
+                    Text("左右拖動分隔線對比畫質（左：原圖 / 右：壓縮後）")
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.horizontal, 14)
@@ -105,6 +128,7 @@ struct ComparePreviewSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("關閉") { dismiss() }
+                        .foregroundColor(brandAccent)
                 }
             }
         }
