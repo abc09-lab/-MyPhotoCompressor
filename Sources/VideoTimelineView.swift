@@ -1,14 +1,21 @@
 import SwiftUI
+
 struct CapCutTimelineView: View {
     @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
+    @Binding var mosaics: [MosaicOverlayItem]
     @Binding var audioTracks: [AudioTrackItem]
+    
     let totalDuration: Double
     @Binding var currentTime: Double
+    
     @Binding var selectedSegIdx: Int
     @Binding var selectedSubID: UUID?
+    @Binding var selectedMosaicID: UUID?
     @Binding var selectedAudioID: UUID?
+    
     @Binding var zoomScale: CGFloat
+    
     let onSelectTransition: (Int, ClipTransitionType) -> Void
     let onScrub: (Double) -> Void
     let onCommitEditLive: () -> Void
@@ -22,7 +29,6 @@ struct CapCutTimelineView: View {
     @State private var showGuideLine: Bool = false
     @State private var guideLineX: CGFloat = 0
     
-    // ===== 變更點1：新增字幕編輯狀態變數 =====
     @State private var editingSubID: UUID? = nil
     @State private var editingSubText: String = ""
     @State private var showSubEditAlert: Bool = false
@@ -79,7 +85,7 @@ struct CapCutTimelineView: View {
                                     .cornerRadius(6)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
-                                        selectedSegIdx = idx; selectedSubID = nil; selectedAudioID = nil
+                                        selectedSegIdx = idx; selectedSubID = nil; selectedMosaicID = nil; selectedAudioID = nil
                                     }
                                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSel ? Color.yellow : Color.white.opacity(0.18), lineWidth: isSel ? 2 : 0.8))
                                     .overlay(alignment: .leading) {
@@ -94,6 +100,10 @@ struct CapCutTimelineView: View {
                                                         let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
                                                         seg.trimStart = max(0, min(seg.trimEnd - 0.3, dragInitialDouble! + delta))
                                                         dragTipSec = seg.trimStart; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                                        // BatchA：拖動左手柄同步跳到片段開頭時間
+                                                        let segStartOnTimeline = segments.prefix(idx).reduce(0.0) { $0 + $1.duration }
+                                                        currentTime = segStartOnTimeline
+                                                        onScrub(segStartOnTimeline)
                                                         onCommitEditLive()
                                                     }
                                                     .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
@@ -111,6 +121,10 @@ struct CapCutTimelineView: View {
                                                         let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
                                                         seg.trimEnd = max(seg.trimStart + 0.3, min(seg.maxAssetDuration, dragInitialDouble! + delta))
                                                         dragTipSec = seg.trimEnd; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                                        // BatchA：拖動右手柄同步跳到片段結尾時間
+                                                        let segEndOnTimeline = segments.prefix(idx + 1).reduce(0.0) { $0 + $1.duration }
+                                                        currentTime = segEndOnTimeline
+                                                        onScrub(segEndOnTimeline)
                                                         onCommitEditLive()
                                                     }
                                                     .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
@@ -118,7 +132,6 @@ struct CapCutTimelineView: View {
                                     }
                                     .shadow(color: isSel ? .yellow.opacity(0.45) : .clear, radius: 5)
                                 
-                                // ===== 變更點2：轉場按鈕放大熱區，加zIndex提升繪製層級，避免被片段遮擋 =====
                                 if idx < segments.count - 1 {
                                     Menu {
                                         ForEach(ClipTransitionType.allCases, id: \.self) { t in
@@ -143,6 +156,7 @@ struct CapCutTimelineView: View {
                         }
                     }
                     subtitleTrackRow(dur: dur)
+                    mosaicTrackRow(dur: dur)
                     audioTrackRow(dur: dur)
                 }
                 .padding(.top, 14)
@@ -151,7 +165,7 @@ struct CapCutTimelineView: View {
                 if showGuideLine {
                     Rectangle()
                         .fill(Color.gray.opacity(0.4))
-                        .frame(width: 1, height: 140)
+                        .frame(width: 1, height: 180)
                         .offset(x: guideLineX)
                 }
                 
@@ -161,7 +175,7 @@ struct CapCutTimelineView: View {
                         .frame(width: 14, height: 14)
                     Rectangle()
                         .fill(Color.red)
-                        .frame(width: 2.5, height: 106)
+                        .frame(width: 2.5, height: 140)
                 }
                 .offset(x: max(0, playheadX - 7))
                 .highPriorityGesture(
@@ -178,12 +192,9 @@ struct CapCutTimelineView: View {
                                 acc += s.duration
                                 snapPoints.append(acc)
                             }
-                            snapPoints += subtitles.flatMap {
-                                [$0.startSec, $0.endSec]
-                            }
-                            snapPoints += audioTracks.flatMap {
-                                [$0.startSec, $0.startSec + $0.durationSec]
-                            }
+                            snapPoints += subtitles.flatMap { [$0.startSec, $0.endSec] }
+                            snapPoints += mosaics.flatMap { [$0.startSec, $0.endSec] }
+                            snapPoints += audioTracks.flatMap { [$0.startSec, $0.startSec + $0.durationSec] }
                             
                             for pt in snapPoints {
                                 if abs(rawSec - pt) < snapThresholdSec {
@@ -229,7 +240,7 @@ struct CapCutTimelineView: View {
                 onScrub(sec)
             }
         }
-        .frame(height: 128)
+        .frame(height: 160)
         .gesture(
             MagnificationGesture()
                 .onChanged { val in
@@ -239,7 +250,6 @@ struct CapCutTimelineView: View {
                     baseZoom = zoomScale
                 }
         )
-        // ===== 變更點2補充：字幕編輯Alert彈窗 =====
         .alert("編輯字幕文字", isPresented: $showSubEditAlert) {
             TextField("輸入字幕內容", text: $editingSubText)
             Button("取消", role: .cancel) {}
@@ -292,9 +302,9 @@ struct CapCutTimelineView: View {
                         .contentShape(Rectangle())
                         .onTapGesture {
                             selectedSubID = sub.id
+                            selectedMosaicID = nil
                             selectedAudioID = nil
                         }
-                        // ===== 變更點3：新增長按手勢喚字幕編輯 =====
                         .onLongPressGesture {
                             selectedSubID = sub.id
                             editingSubID = sub.id
@@ -357,6 +367,88 @@ struct CapCutTimelineView: View {
         }
     }
     
+    // MARK: BatchB 馬賽克時間軸軌道
+    private func mosaicTrackRow(dur: Double) -> some View {
+        ZStack(alignment: .leading) {
+            Color.white.opacity(0.04)
+                .frame(height: 24)
+                .cornerRadius(4)
+            ForEach($mosaics) { $mos in
+                let w = CGFloat(mos.endSec - mos.startSec) * pxPerSec
+                let isSel = selectedMosaicID == mos.id
+                HStack(spacing: 0) {
+                    if isSel {
+                        Color.white
+                            .overlay(Text("⟷").font(.system(size: 8)))
+                            .frame(width: 12, height: 24)
+                            .highPriorityGesture(
+                                DragGesture(minimumDistance: 0)
+                                    .onChanged { v in
+                                        if dragInitialDouble == nil { dragInitialDouble = mos.startSec }
+                                        showDragTimeTip = true; showGuideLine = true
+                                        let delta = Double(v.translation.width) / Double(pxPerSec)
+                                        mos.startSec = max(0, min(mos.endSec - 0.4, dragInitialDouble! + delta))
+                                        dragTipSec = mos.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                        onCommitEditLive()
+                                    }
+                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
+                            )
+                    }
+                    Text("◼ 馬賽克")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal,4)
+                        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            selectedMosaicID = mos.id
+                            selectedSubID = nil
+                            selectedAudioID = nil
+                        }
+                        .gesture(
+                            DragGesture(minimumDistance:0)
+                                .onChanged { v in
+                                    if dragInitialDouble == nil { dragInitialDouble = mos.startSec }
+                                    showDragTimeTip = true; showGuideLine = true
+                                    let span = mos.endSec - mos.startSec
+                                    let delta = Double(v.translation.width)/Double(pxPerSec)
+                                    let newS = max(0, min(dur - span, dragInitialDouble! + delta))
+                                    mos.startSec = newS
+                                    mos.endSec = newS + span
+                                    dragTipSec = newS; guideLineX = CGFloat(newS)*pxPerSec
+                                    onCommitEditLive()
+                                }
+                                .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
+                        )
+                    if isSel {
+                        Color.white
+                            .overlay(Text("⟷").font(.system(size: 8)))
+                            .frame(width:12,height:24)
+                            .highPriorityGesture(
+                                DragGesture(minimumDistance:0)
+                                    .onChanged { v in
+                                        if dragInitialDouble == nil { dragInitialDouble = mos.endSec }
+                                        showDragTimeTip = true; showGuideLine = true
+                                        let delta = Double(v.translation.width)/Double(pxPerSec)
+                                        mos.endSec = max(mos.startSec+0.4, min(dur, dragInitialDouble!+delta))
+                                        dragTipSec = mos.endSec; guideLineX = CGFloat(dragTipSec)*pxPerSec
+                                        onCommitEditLive()
+                                    }
+                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
+                            )
+                    }
+                }
+                .frame(width:w,height:24)
+                .background(Color.cyan)
+                .cornerRadius(5)
+                .shadow(color: isSel ? .cyan.opacity(0.6) : .clear, radius:4)
+                .overlay(RoundedRectangle(cornerRadius:5).stroke(isSel ? Color.white : Color.clear, lineWidth:1.5))
+                .offset(x:CGFloat(mos.startSec)*pxPerSec)
+            }
+        }
+    }
+    
     private func audioTrackRow(dur: Double) -> some View {
         ZStack(alignment: .leading) {
             Color.white.opacity(0.04)
@@ -400,6 +492,7 @@ struct CapCutTimelineView: View {
                         .onTapGesture {
                             selectedAudioID = aud.id
                             selectedSubID = nil
+                            selectedMosaicID = nil
                         }
                         .gesture(
                             DragGesture(minimumDistance: 0)

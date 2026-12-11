@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Photos
+import PhotosUI
 
 struct ToastOverlay: ViewModifier {
     @Binding var show: Bool
@@ -23,13 +24,11 @@ struct ToastOverlay: ViewModifier {
         }
     }
 }
-
 extension View {
     func toast(isPresented:Binding<Bool>, message:String) -> some View {
         self.modifier(ToastOverlay(show:isPresented,message:message))
     }
 }
-
 struct OnboardingTipSheet: View {
     @Binding var show: Bool
     var body: some View {
@@ -40,6 +39,7 @@ struct OnboardingTipSheet: View {
             Text("🔄 片段中間「+」按鈕：選擇轉場效果")
             Text("🅃 字幕：時間軸編輯，預覽畫布黃圈拖動改位置")
             Text("🎵 音軌：左右白色手柄裁剪音樂長度")
+            Text("◼ 打格仔：新增馬賽克，預覽畫布直接拖動虛線框")
             Spacer().frame(height:8)
             Button("明白，開始編輯") {
                 UserDefaults.standard.set(true,forKey:"hasShownTimelineOnboarding")
@@ -51,7 +51,6 @@ struct OnboardingTipSheet: View {
         .frame(maxWidth:.infinity)
     }
 }
-
 struct VideoClipSheet: View {
     let selectedVideos: [MediaItem]
     let isEN: Bool
@@ -64,6 +63,8 @@ struct VideoClipSheet: View {
     
     @State private var segments: [VideoClipSegment] = []
     @State private var subtitles: [SubtitleOverlayItem] = []
+    @State private var mosaics: [MosaicOverlayItem] = []
+    @State private var selectedMosaicID: UUID? = nil
     @State private var audioTracks: [AudioTrackItem] = []
     @State private var undoStack: [EditorSnapshot] = []
     @State private var redoStack: [EditorSnapshot] = []
@@ -88,8 +89,13 @@ struct VideoClipSheet: View {
     @State private var originalVol: Float = 1.0
     
     @State private var showAudioPicker = false
+    @State private var addVideoPickerItems: [PhotosPickerItem] = []
+    @State private var extractAudioPickerItem: PhotosPickerItem? = nil
+    
     @State private var activeTool = 0
     @State private var subInput = ""
+    @State private var isGeneratingAI = false
+    @State private var aiLocaleID = "zh-HK"
     @FocusState private var isInputFocused
     
     @State private var isExporting = false
@@ -138,11 +144,13 @@ struct VideoClipSheet: View {
                     CapCutTimelineView(
                         segments:$segments,
                         subtitles:$subtitles,
+                        mosaics:$mosaics,
                         audioTracks:$audioTracks,
                         totalDuration:totalDuration,
                         currentTime:$currentTime,
                         selectedSegIdx:$selectedSegIdx,
                         selectedSubID:$selectedSubID,
+                        selectedMosaicID:$selectedMosaicID,
                         selectedAudioID:$selectedAudioID,
                         zoomScale:$zoomScale,
                         onSelectTransition:setTransition,
@@ -198,6 +206,58 @@ struct VideoClipSheet: View {
                 allowedContentTypes:[.audio]
             ){
                 handleAudioImport($0)
+            }
+            .onChange(of: addVideoPickerItems) { _, items in
+                guard !items.isEmpty else { return }
+                Task {
+                    for item in items {
+                        if let id = item.itemIdentifier,
+                           let ph = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+                           let av = await VideoEditorEngine.loadAVAsset(for: ph) {
+                            let dur = max(0.3, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
+                            let thumbs = await VideoEditorEngine.generateThumbnails(for: av, count: 6)
+                            let seg = VideoClipSegment(phAssetLocalId: id, asset: av, creationDate: ph.creationDate, maxAssetDuration: dur, trimStart: 0, trimEnd: dur, thumbnails: thumbs)
+                            await MainActor.run {
+                                recordHistory()
+                                segments.append(seg)
+                            }
+                        }
+                    }
+                    await MainActor.run {
+                        addVideoPickerItems = []
+                        showToastMessage("✅ 已追加新影片片段")
+                        debounceTriggerAutoSave()
+                        scheduleRebuildFull()
+                    }
+                }
+            }
+            .onChange(of: extractAudioPickerItem) { _, item in
+                guard let item = item else { return }
+                Task {
+                    if let id = item.itemIdentifier,
+                       let ph = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+                       let av = await VideoEditorEngine.loadAVAsset(for: ph) {
+                        let d = max(1.0, CMTimeGetSeconds((try? await av.load(.duration)) ?? .zero))
+                        let saved = ClipDraftIO.makeDraftAudioSandboxURL(originalName: "VideoBGM_\(Int(Date().timeIntervalSince1970)).m4a")
+                        if let exp = AVAssetExportSession(asset: av, presetName: AVAssetExportPresetAppleM4A) {
+                            exp.outputURL = saved.url
+                            exp.outputFileType = .m4a
+                            await exp.export()
+                            if exp.status == .completed {
+                                await MainActor.run {
+                                    recordHistory()
+                                    let track = AudioTrackItem(name: "提取背景音樂", url: saved.url, sandboxFileName: saved.fileName, startSec: currentTime, durationSec: min(d, max(1.0, totalDuration - currentTime)))
+                                    audioTracks.append(track)
+                                    selectedAudioID = track.id
+                                    showToastMessage("🎵 已從影片提取背景音樂")
+                                    debounceTriggerAutoSave()
+                                    scheduleRebuildFull()
+                                }
+                            }
+                        }
+                    }
+                    await MainActor.run { extractAudioPickerItem = nil }
+                }
             }
             .task {
                 if let draft = try? ClipDraftIO.loadAutoDraft(), !draft.clipSegments.isEmpty {
@@ -260,7 +320,6 @@ struct VideoClipSheet: View {
         withAnimation{ showToast=true }
     }
     
-    // MARK: ========== 已修改：預覽畫布，繪製當前時間全部可見字幕 ==========
     private var liveUnifiedPreview: some View {
         ZStack {
             Color(white:0.08)
@@ -311,11 +370,33 @@ struct VideoClipSheet: View {
                             )
                     }
                 }
+                ForEach(mosaics.indices, id: \.self) { idx in
+                    let mos = mosaics[idx]
+                    if currentTime >= mos.startSec && currentTime <= mos.endSec {
+                        let isSel = (selectedMosaicID == mos.id)
+                        RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(style: StrokeStyle(lineWidth: isSel ? 2.5 : 1.2, dash: [6, 4]))
+                            .foregroundColor(isSel ? .cyan : .white.opacity(0.6))
+                            .background(Color.cyan.opacity(isSel ? 0.12 : 0.03))
+                            .frame(width: g.size.width * mos.widthRatio, height: g.size.height * mos.heightRatio)
+                            .position(x: g.size.width * mos.posX, y: g.size.height * mos.posY)
+                            .onTapGesture { selectedMosaicID = mos.id; activeTool = 5 }
+                            .gesture(
+                                DragGesture()
+                                    .onChanged { v in
+                                        selectedMosaicID = mos.id
+                                        mosaics[idx].posX = max(0.05, min(0.95, v.location.x / g.size.width))
+                                        mosaics[idx].posY = max(0.05, min(0.95, v.location.y / g.size.height))
+                                        liveThrottleRebuild()
+                                    }
+                                    .onEnded { _ in recordHistory(); scheduleRebuildFull() }
+                            )
+                    }
+                }
             }
         }
     }
     
-    // MARK: ========== 已修改：雙行工具列，解決按鈕擠迫折行 ==========
     private var controlActionBar: some View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
@@ -395,7 +476,8 @@ struct VideoClipSheet: View {
             ("畫布比例","aspectratio",1),
             ("單段濾鏡","camera.filters",2),
             ("自由字幕","textformat",3),
-            ("多段音效","music.note",4)
+            ("多段音效","music.note",4),
+            ("打格仔","checkerboard.rectangle",5)
         ]
         return HStack(spacing:4) {
             ForEach(items,id:\.2) { title,icon,idx in
@@ -442,6 +524,13 @@ struct VideoClipSheet: View {
                     Button("刪除",role:.destructive){deleteSelectedSegment()}.font(.caption.bold())
                     Button("◀ 前移"){moveSegment(offset:-1)}.disabled(selectedSegIdx<=0).font(.caption)
                     Button("後移 ▶"){moveSegment(offset:1)}.disabled(selectedSegIdx>=segments.count-1).font(.caption)
+                    
+                    PhotosPicker(selection: $addVideoPickerItems, maxSelectionCount: 5, matching: .videos) {
+                        Label("加片", systemImage: "plus.circle.fill")
+                            .font(.caption.bold())
+                            .foregroundColor(.pink)
+                    }
+                    
                     Spacer()
                     if segments.indices.contains(selectedSegIdx) {
                         Picker("",selection:Binding(get:{segments[selectedSegIdx].speed},set:{
@@ -508,7 +597,32 @@ struct VideoClipSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .focused($isInputFocused)
                         .submitLabel(.done)
-                    Button("加入"){addSubtitle()}.buttonStyle(.borderedProminent).tint(.pink)
+                    Button("加入"){addSubtitle()}
+                        .buttonStyle(.borderedProminent).tint(.pink)
+                }
+                HStack(spacing: 8) {
+                    Picker("", selection: $aiLocaleID) {
+                        Text("廣東話").tag("zh-HK")
+                        Text("English").tag("en-US")
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 130)
+
+                    Button {
+                        runAutoSubtitles()
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isGeneratingAI { ProgressView().scaleEffect(0.75) }
+                            Image(systemName: "sparkles")
+                            Text(isGeneratingAI ? "AI 聽寫中…" : "AI 自動上字幕")
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(Color.purple.opacity(0.25))
+                        .foregroundColor(.purple)
+                        .clipShape(Capsule())
+                    }
+                    .disabled(isGeneratingAI || segments.isEmpty)
                 }
                 if let sid = selectedSubID, let i = subtitles.firstIndex(where:{$0.id==sid}) {
                     HStack(spacing:6) {
@@ -533,9 +647,19 @@ struct VideoClipSheet: View {
                         }label:{Image(systemName:"trash")}
                     }
                 }
-            } else {
+            } else if activeTool == 4 {
                 HStack {
                     Button("+ 匯入音效"){showAudioPicker=true}.buttonStyle(.borderedProminent).tint(.orange).font(.caption)
+                    
+                    PhotosPicker(selection: $extractAudioPickerItem, matching: .videos) {
+                        Label("影片抽音", systemImage: "film.stack")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 8).padding(.vertical, 5)
+                            .background(Color.purple.opacity(0.25))
+                            .foregroundColor(.purple)
+                            .cornerRadius(8)
+                    }
+                    
                     Toggle("原聲靜音",isOn:$muteOriginal).font(.caption)
                         .onChange(of:muteOriginal){_ in debounceTriggerAutoSave();scheduleRebuildFull() }
                     
@@ -574,6 +698,38 @@ struct VideoClipSheet: View {
                         }
                     }
                 }
+            } else {
+                VStack(spacing: 6) {
+                    HStack {
+                        Button("+ 新增馬賽克框") {
+                            let m = MosaicOverlayItem(startSec: currentTime, endSec: min(totalDuration, currentTime + 3.0))
+                            mosaics.append(m)
+                            selectedMosaicID = m.id
+                            showToastMessage("已加入馬賽克（拖動預覽框定位）")
+                            scheduleRebuildFull()
+                        }
+                        .buttonStyle(.borderedProminent).tint(.cyan).font(.caption.bold())
+                        Spacer()
+                        if let mid = selectedMosaicID, let idx = mosaics.firstIndex(where: { $0.id == mid }) {
+                            Button(role: .destructive) {
+                                recordHistory()
+                                mosaics.remove(at: idx)
+                                selectedMosaicID = nil
+                                scheduleRebuildFull()
+                            } label: { Image(systemName: "trash") }
+                        }
+                    }
+                    if let mid = selectedMosaicID, let idx = mosaics.firstIndex(where: { $0.id == mid }) {
+                        HStack(spacing: 8) {
+                            Text("闊").font(.caption2)
+                            Slider(value: $mosaics[idx].widthRatio, in: 0.08...0.85).onChange(of: mosaics[idx].widthRatio) { _, _ in liveThrottleRebuild() }
+                            Text("高").font(.caption2)
+                            Slider(value: $mosaics[idx].heightRatio, in: 0.06...0.85).onChange(of: mosaics[idx].heightRatio) { _, _ in liveThrottleRebuild() }
+                            Text("粗幼").font(.caption2)
+                            Slider(value: $mosaics[idx].pixelScale, in: 10...55).onChange(of: mosaics[idx].pixelScale) { _, _ in liveThrottleRebuild() }
+                        }
+                    }
+                }
             }
         }
         .padding(11)
@@ -581,17 +737,18 @@ struct VideoClipSheet: View {
     }
     
     private func recordHistory() {
-        undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
+        undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks,mosaics:mosaics))
         if undoStack.count>10 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
     
     private func performUndo() {
         guard let prev = undoStack.popLast() else { return }
-        redoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
+        redoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks,mosaics:mosaics))
         segments=prev.segments
         subtitles=prev.subtitles
         audioTracks=prev.audioTracks
+        mosaics=prev.mosaics
         selectedSegIdx=min(selectedSegIdx,max(0,segments.count-1))
         showToastMessage("已撤銷")
         debounceTriggerAutoSave()
@@ -600,10 +757,11 @@ struct VideoClipSheet: View {
     
     private func performRedo() {
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
+        undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks,mosaics:mosaics))
         segments=next.segments
         subtitles=next.subtitles
         audioTracks=next.audioTracks
+        mosaics=next.mosaics
         selectedSegIdx=min(selectedSegIdx,max(0,segments.count-1))
         showToastMessage("已重做")
         debounceTriggerAutoSave()
@@ -749,6 +907,7 @@ struct VideoClipSheet: View {
                         ratio:ratio,
                         blurBg:blurBg,
                         subtitles:subtitles,
+                        mosaics: mosaics,
                         splitCompareX:splitFilterRatio,
                         isPreview:true
                     )
@@ -878,6 +1037,41 @@ struct VideoClipSheet: View {
         scheduleRebuildFull()
     }
     
+    private func runAutoSubtitles() {
+        guard !segments.isEmpty, !isGeneratingAI else { return }
+        isGeneratingAI = true
+        showToastMessage("✨ 正在啟動本機 AI 聽寫對白…")
+        Task {
+            do {
+                let built = try await CapCutProjectEngine.buildComposition(
+                    segments: segments,
+                    muteOriginal: false,
+                    originalVol: 1.0,
+                    audioTracks: audioTracks
+                )
+                let generated = try await AISubtitleEngine.generateSubtitles(from: built.0, localeID: aiLocaleID)
+                await MainActor.run {
+                    isGeneratingAI = false
+                    if generated.isEmpty {
+                        showToastMessage("⚠️ 未偵測到清晰人聲對白")
+                    } else {
+                        recordHistory()
+                        subtitles.append(contentsOf: generated)
+                        selectedSubID = generated.first?.id
+                        showToastMessage("✅ 已自動生成 \(generated.count) 條時間軸字幕！")
+                        debounceTriggerAutoSave()
+                        scheduleRebuildFull()
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    isGeneratingAI = false
+                    showToastMessage("❌ \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+    
     private func handleAudioImport(_ res: Result<URL, Error>) {
         guard case .success(let u) = res else { return }
         let granted = u.startAccessingSecurityScopedResource()
@@ -895,164 +1089,3 @@ struct VideoClipSheet: View {
                 let track = AudioTrackItem(
                     name: u.lastPathComponent,
                     url: saved.url,
-                    sandboxFileName: saved.fileName,
-                    startSec: currentTime,
-                    durationSec: d
-                )
-                audioTracks.append(track)
-                selectedAudioID = track.id
-                showToastMessage("音樂匯入成功")
-                debounceTriggerAutoSave()
-                scheduleRebuildFull()
-            }
-        }
-    }
-    
-    private func scrubTo(_ sec: Double) {
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-        }
-        guard !isSeeking else { return }
-        isSeeking = true
-        player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { _ in
-            isSeeking = false
-        }
-    }
-    
-    private func startTimeObserver() {
-        if let obs = timeObserver { player.removeTimeObserver(obs) }
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
-            if isPlaying {
-                currentTime = CMTimeGetSeconds(t)
-                if currentTime >= totalDuration - 0.05 {
-                    isPlaying = false
-                    player.pause()
-                    currentTime = 0
-                    player.seek(to: .zero)
-                }
-            }
-        }
-    }
-    
-    private func cleanupAll() {
-        rebuildTask?.cancel()
-        liveThrottleTask?.cancel()
-        draftSaveTask?.cancel()
-        player.pause()
-        if let obs = timeObserver {
-            player.removeTimeObserver(obs)
-            timeObserver = nil
-        }
-    }
-    
-    private func togglePlay() {
-        if isPlaying {
-            player.pause()
-            isPlaying = false
-        } else {
-            player.play()
-            isPlaying = true
-        }
-    }
-    
-    private func copyCurrentSegment() {
-        guard segments.indices.contains(selectedSegIdx) else { return }
-        copiedSegment = segments[selectedSegIdx]
-        showToastMessage("已複製片段")
-        debounceTriggerAutoSave()
-    }
-    
-    private func pasteSegment() {
-        guard var seg = copiedSegment else { return }
-        recordHistory()
-        seg = VideoClipSegment(
-            phAssetLocalId:seg.phAssetLocalId,
-            asset:seg.asset,
-            creationDate:seg.creationDate,
-            maxAssetDuration:seg.maxAssetDuration,
-            trimStart:seg.trimStart,
-            trimEnd:seg.trimEnd,
-            speed:seg.speed,
-            filter:seg.filter,
-            filterIntensity:seg.filterIntensity,
-            mirror:seg.mirror,
-            transitionNext:.none,
-            thumbnails:seg.thumbnails
-        )
-        segments.append(seg)
-        showToastMessage("已貼上片段")
-        debounceTriggerAutoSave()
-        scheduleRebuildFull()
-    }
-    
-    private func exportFinalVideo() {
-        isExporting = true
-        statusMsg = "正在渲染匯出…"
-        Task {
-            do {
-                let built = try await CapCutProjectEngine.buildComposition(
-                    segments: segments,
-                    muteOriginal: muteOriginal,
-                    originalVol: originalVol,
-                    audioTracks: audioTracks
-                )
-                let vComp = try await CapCutProjectEngine.buildUnifiedVideoComposition(
-                    for: built.0,
-                    windows: built.2,
-                    ratio: ratio,
-                    blurBg: blurBg,
-                    subtitles: subtitles,
-                    splitCompareX: splitFilterRatio,
-                    isPreview: false
-                )
-                if let createdId = await VideoEffectsEngine.exportFinal(
-                    comp: built.0,
-                    videoComp: vComp,
-                    date: segments.first?.creationDate
-                ) {
-                    try? ClipDraftIO.clearAutoDraft()
-                    await MainActor.run {
-                        isExporting = false
-                        exportedAssetLocalId = createdId
-                        statusMsg = "✅ 已鎖死原日期儲存至相簿！"
-                        showCompressPrompt = true
-                    }
-                } else {
-                    await MainActor.run {
-                        isExporting = false
-                        statusMsg = "❌ 匯出失敗"
-                        showToastMessage("匯出失敗")
-                    }
-                }
-            } catch let err as NSError {
-                await MainActor.run {
-                    isExporting = false
-                    statusMsg = "❌ 匯出錯誤：\(err.localizedDescription)"
-                    showToastMessage("匯出失敗")
-                }
-            }
-        }
-    }
-}
-
-struct RawAVPlayerLayerView: UIViewRepresentable {
-    let player: AVPlayer
-    var gravity: AVLayerVideoGravity = .resizeAspect
-    
-    func makeUIView(context: Context) -> PlayerUIView {
-        let v = PlayerUIView()
-        v.playerLayer.player = player
-        v.playerLayer.videoGravity = gravity
-        return v
-    }
-    
-    func updateUIView(_ uiView: PlayerUIView, context: Context) {
-        uiView.playerLayer.player = player
-    }
-    
-    final class PlayerUIView: UIView {
-        override static var layerClass: AnyClass { AVPlayerLayer.self }
-        var playerLayer: AVPlayerLayer { (layer as? AVPlayerLayer) ?? AVPlayerLayer() }
-    }
-}

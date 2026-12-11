@@ -2,21 +2,41 @@ import Foundation
 import AVFoundation
 import CoreImage
 import UIKit
-
 enum ClipTransitionType: String, CaseIterable, Codable {
     case none = "無", dissolve = "疊化", black = "黑場", popIn = "彈入", popOut = "彈出"
 }
-
 enum SubtitleColorOption: String, CaseIterable, Codable {
     case white = "白字", yellow = "黃字", red = "紅字", cyan = "青字"
     var uiColor: UIColor {
         switch self {
-        case .white: return .white; case .yellow: return .systemYellow
-        case .red: return .systemRed; case .cyan: return .cyan
+        case .white: return .white
+        case .yellow: return .systemYellow
+        case .red: return .systemRed
+        case .cyan: return .cyan
         }
     }
 }
-
+struct SubtitleOverlayItem: Identifiable, Codable {
+    let id = UUID()
+    var text: String
+    var startSec: Double
+    var endSec: Double
+    var fontSize: CGFloat = 38
+    var color: SubtitleColorOption = .white
+    var posX: CGFloat = 0.5
+    var posY: CGFloat = 0.85
+}
+// MARK: BatchB 局部馬賽克模型
+struct MosaicOverlayItem: Identifiable, Codable {
+    var id = UUID()
+    var startSec: Double
+    var endSec: Double
+    var posX: CGFloat = 0.5
+    var posY: CGFloat = 0.5
+    var widthRatio: CGFloat = 0.28
+    var heightRatio: CGFloat = 0.16
+    var pixelScale: CGFloat = 24
+}
 struct VideoClipSegment: Identifiable {
     var id = UUID()
     let phAssetLocalId: String
@@ -33,18 +53,6 @@ struct VideoClipSegment: Identifiable {
     var thumbnails: [UIImage] = []
     var duration: Double { max(0.2, (trimEnd - trimStart) / speed) }
 }
-
-struct SubtitleOverlayItem: Identifiable, Codable {
-    let id = UUID()
-    var text: String
-    var startSec: Double
-    var endSec: Double
-    var fontSize: CGFloat = 38
-    var color: SubtitleColorOption = .white
-    var posX: CGFloat = 0.5
-    var posY: CGFloat = 0.85
-}
-
 struct AudioTrackItem: Identifiable {
     let id = UUID()
     let name: String
@@ -56,13 +64,12 @@ struct AudioTrackItem: Identifiable {
     var fadeInSec: Double = 0.0
     var fadeOutSec: Double = 0.0
 }
-
 struct EditorSnapshot {
     let segments: [VideoClipSegment]
     let subtitles: [SubtitleOverlayItem]
     let audioTracks: [AudioTrackItem]
+    let mosaics: [MosaicOverlayItem]
 }
-
 enum CapCutProjectEngine {
     private static let ciCtx = CIContext(options: [.useSoftwareRenderer: false])
     
@@ -172,7 +179,7 @@ enum CapCutProjectEngine {
         return (comp, mix, windows)
     }
     
-    static func buildUnifiedVideoComposition(for comp: AVMutableComposition, windows: [SegmentWindow], ratio: VideoAspectRatio, blurBg: Bool, subtitles: [SubtitleOverlayItem], splitCompareX: CGFloat?, isPreview: Bool) async throws -> AVVideoComposition {
+    static func buildUnifiedVideoComposition(for comp: AVMutableComposition, windows: [SegmentWindow], ratio: VideoAspectRatio, blurBg: Bool, subtitles: [SubtitleOverlayItem], mosaics: [MosaicOverlayItem] = [], splitCompareX: CGFloat?, isPreview: Bool) async throws -> AVVideoComposition {
         guard let vTrack = try await comp.loadTracks(withMediaType: .video).first else {
             throw NSError(domain: "CapCutProjectEngine", code: -3, userInfo: [NSLocalizedDescriptionKey: "讀取視頻軌元數據失敗"])
         }
@@ -200,8 +207,13 @@ enum CapCutProjectEngine {
             let activeWins = windows.filter { t >= $0.startSec && t < $0.endSec }
             guard let topWin = activeWins.last else {
                 var black = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: canvas))
-                for sub in subtitles where t >= sub.startSec && t <= sub.endSec {
-                    if let sImg = renderSubtitle(sub, canvas: canvas) { black = sImg.composited(over: black) }
+                for mos in mosaics where t >= mos.startSec && t <= mos.endSec {
+                    black = applyMosaic(mos, to: black, canvas: canvas)
+                }
+                if !isPreview {
+                    for sub in subtitles where t >= sub.startSec && t <= sub.endSec {
+                        if let sImg = renderSubtitle(sub, canvas: canvas) { black = sImg.composited(over: black) }
+                    }
                 }
                 req.finish(with: black, context: ciCtx)
                 return
@@ -232,8 +244,13 @@ enum CapCutProjectEngine {
                 let bg = styled.applyingGaussianBlur(sigma:26).transformed(by:CGAffineTransform(scaleX:bgS,y:bgS)).cropped(to:CGRect(origin:.zero,size:canvas))
                 out = fg.composited(over:bg)
             }
-            for sub in subtitles where t >= sub.startSec && t <= sub.endSec {
-                if let subImg = renderSubtitle(sub, canvas:canvas) { out = subImg.composited(over:out) }
+            for mos in mosaics where t >= mos.startSec && t <= mos.endSec {
+                out = applyMosaic(mos, to: out, canvas: canvas)
+            }
+            if !isPreview {
+                for sub in subtitles where t >= sub.startSec && t <= sub.endSec {
+                    if let subImg = renderSubtitle(sub, canvas:canvas) { out = subImg.composited(over:out) }
+                }
             }
             req.finish(with:out.cropped(to:CGRect(origin:.zero,size:canvas)), context:ciCtx)
         }
@@ -280,15 +297,27 @@ enum CapCutProjectEngine {
         }
         return CIImage(image:img)
     }
+    
+    private static func applyMosaic(_ mos: MosaicOverlayItem, to img: CIImage, canvas: CGSize) -> CIImage {
+        let w = max(20, canvas.width * mos.widthRatio)
+        let h = max(20, canvas.height * mos.heightRatio)
+        let cx = canvas.width * mos.posX
+        let cy = canvas.height * (1.0 - mos.posY)
+        let rect = CGRect(x: cx - w / 2, y: cy - h / 2, width: w, height: h).intersection(CGRect(origin: .zero, size: canvas))
+        guard !rect.isEmpty else { return img }
+        let scale = max(8, mos.pixelScale * (canvas.width / 390.0))
+        let pixellated = img.clampedToExtent()
+            .applyingFilter("CIPixellate", parameters: [kCIInputScaleKey: scale])
+            .cropped(to: rect)
+        return pixellated.composited(over: img)
+    }
 }
-
 extension UIImpactFeedbackGenerator {
     static func tapticSnap() {
         let gen = UIImpactFeedbackGenerator(style:.light)
         gen.impactOccurred()
     }
 }
-
 extension Double {
     func fmtTimeString() -> String {
         let total = Int(self)
@@ -298,7 +327,6 @@ extension Double {
         return h>0 ? String(format:"%d:%02d:%04.1f",h,m,sec) : String(format:"%02d:%04.1f",m,sec)
     }
 }
-
 actor EditorTaskQueue {
     private var pendingTask: Task<Void,Never>?
     func enqueue(_ block:@escaping () async -> Void) {
