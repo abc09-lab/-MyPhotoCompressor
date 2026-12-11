@@ -55,9 +55,10 @@ jobs:
 
       - name: Package IPA
         run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
-          zip -r MyPhotoCompressor.ipa Payload
+          zip -r "MyPhotoCompressor_${SHORT_SHA}.ipa" Payload
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -71,4 +72,4 @@ jobs:
             * 🧰 **全能瑞士軍刀工具箱**：拼圖合併 PDF、極速剪片、提取純音訊（M4A）、離線掃字（OCR）、本地解壓打包及倉頡字典
             
             **安裝方式**：直接點擊下方 `MyPhotoCompressor.ipa` 下載，匯入 SideStore / LiveContainer / TrollStore 即可使用。
-          files: MyPhotoCompressor.ipa
+          files: MyPhotoCompressor_*.ipa
