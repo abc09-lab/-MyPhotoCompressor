@@ -25,7 +25,7 @@ enum AIPhotoCleanerEngine {
             if idx % 15 == 0 {
                 await MainActor.run { onProgress("AI 正在分析特徵 (\(idx + 1)/\(photos.count))…") }
             }
-            autoreleasepool {
+            _ = autoreleasepool {
                 PHImageManager.default().requestImage(for: item.asset, targetSize: CGSize(width: 256, height: 256), contentMode: .aspectFit, options: opts) { img, _ in
                     guard let cg = img?.cgImage else { return }
                     let handler = VNImageRequestHandler(cgImage: cg, options: [:])
@@ -51,7 +51,6 @@ enum AIPhotoCleanerEngine {
             for j in (i + 1)..<features.count {
                 let cand = features[j]
                 if used.contains(cand.item.id) { continue }
-                // 只比對前後 30 張內嘅相片，兼顧速度與連拍場景
                 if j - i > 30 { break }
                 var dist: Float = 99
                 try? base.print.computeDistance(&dist, to: cand.print)
@@ -62,7 +61,6 @@ enum AIPhotoCleanerEngine {
 
             if cluster.count >= 2 {
                 cluster.forEach { used.insert($0.item.id) }
-                // 人像評分最高優先；無人像則揀檔案容量最大（細節最豐富）
                 let best = cluster.max { a, b in
                     if abs(a.faceScore - b.faceScore) > 0.05 { return a.faceScore < b.faceScore }
                     return a.item.fileSize < b.item.fileSize
@@ -93,78 +91,9 @@ struct AICleanerSheet: View {
                     Text(scanStatus).font(.subheadline.bold()).foregroundColor(.secondary).padding(.top, 8)
                     Spacer()
                 } else if groups.isEmpty {
-                    Spacer()
-                    Image(systemName: "sparkles").font(.system(size: 44)).foregroundColor(.purple)
-                    Text(isEN ? "No Duplicate Shots Found" : "相簿好整齊，未發現重複連拍相！")
-                        .font(.headline).padding(.top, 6)
-                    Button(isEN ? "Rescan Recent 250 Photos" : "重新掃描最近 250 張相片") { startScan() }
-                        .buttonStyle(.borderedProminent).tint(.purple)
-                    Spacer()
+                    emptyStateView
                 } else {
-                    HStack {
-                        Text(isEN ? "Found \(groups.count) similar sets" : "發現 \(groups.count) 組相似連拍（已自動勾選重複相）")
-                            .font(.caption.bold()).foregroundColor(.secondary)
-                        Spacer()
-                        Button(isEN ? "Select All Redundant" : "全選重複相") {
-                            checkedIDs = Set(groups.flatMap(\.redundantIDs))
-                        }.font(.caption.bold())
-                    }
-                    .padding(.horizontal)
-
-                    ScrollView {
-                        LazyVStack(spacing: 14) {
-                            ForEach(groups) { grp in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(isEN ? "Similar Group (\(grp.items.count) photos)" : "相似連拍組（共 \(grp.items.count) 張）")
-                                        .font(.caption.bold()).foregroundColor(.secondary)
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 10) {
-                                            ForEach(grp.items) { item in
-                                                let isBest = item.id == grp.bestID
-                                                let isChecked = checkedIDs.contains(item.id)
-                                                ZStack(alignment: .topTrailing) {
-                                                    MediaThumbnailCell(item: item, isSelected: false, onToggleSelect: {}, onPreview: {})
-                                                        .frame(width: 96, height: 112)
-                                                        .cornerRadius(12)
-                                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(isBest ? Color.green : (isChecked ? Color.red : Color.clear), lineWidth: 2.5))
-                                                        .onTapGesture {
-                                                            if isChecked { checkedIDs.remove(item.id) } else { checkedIDs.insert(item.id) }
-                                                        }
-
-                                                    if isBest {
-                                                        Text("✨ 最佳")
-                                                            .font(.system(size: 10, weight: .bold))
-                                                            .padding(.horizontal, 6).padding(.vertical, 3)
-                                                            .background(Color.green).foregroundColor(.white).clipShape(Capsule())
-                                                            .padding(5)
-                                                    } else {
-                                                        Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                                                            .font(.title3).foregroundColor(isChecked ? .red : .white)
-                                                            .shadow(radius: 2).padding(6)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                .padding(12)
-                                .liquidGlassCard(cornerRadius: 18, interactive: false)
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-
-                    if !checkedIDs.isEmpty {
-                        LiquidSlideToConfirm(
-                            title: isEN ? "Slide to Delete \(checkedIDs.count) Duplicates" : "向右滑動清理 \(checkedIDs.count) 張重複相",
-                            icon: "trash.fill",
-                            accentColor: .red
-                        ) {
-                            deleteChecked()
-                        }
-                        .padding(.horizontal)
-                        .padding(.bottom, 6)
-                    }
+                    resultsListView
                 }
             }
             .liquidAmbientBackground()
@@ -172,6 +101,94 @@ struct AICleanerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(isEN ? "Done" : "完成") { dismiss() } } }
             .onAppear { if groups.isEmpty { startScan() } }
+        }
+    }
+
+    private var emptyStateView: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Image(systemName: "sparkles").font(.system(size: 44)).foregroundColor(.purple)
+            Text(isEN ? "No Duplicate Shots Found" : "相簿好整齊，未發現重複連拍相！").font(.headline)
+            Button(isEN ? "Rescan Recent 250 Photos" : "重新掃描最近 250 張相片") { startScan() }
+                .buttonStyle(.borderedProminent).tint(.purple)
+            Spacer()
+        }
+    }
+
+    private var resultsListView: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Text(isEN ? "Found \(groups.count) similar sets" : "發現 \(groups.count) 組相似連拍（已自動勾選重複相）")
+                    .font(.caption.bold()).foregroundColor(.secondary)
+                Spacer()
+                Button(isEN ? "Select All Redundant" : "全選重複相") {
+                    checkedIDs = Set(groups.flatMap(\.redundantIDs))
+                }.font(.caption.bold())
+            }
+            .padding(.horizontal)
+
+            ScrollView {
+                LazyVStack(spacing: 14) {
+                    ForEach(groups) { grp in
+                        groupCardView(grp)
+                    }
+                }
+                .padding(.horizontal)
+            }
+
+            if !checkedIDs.isEmpty {
+                LiquidSlideToConfirm(
+                    title: isEN ? "Slide to Delete \(checkedIDs.count) Duplicates" : "向右滑動清理 \(checkedIDs.count) 張重複相",
+                    icon: "trash.fill",
+                    accentColor: .red
+                ) {
+                    deleteChecked()
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 6)
+            }
+        }
+    }
+
+    private func groupCardView(_ grp: SimilarPhotoGroup) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(isEN ? "Similar Group (\(grp.items.count) photos)" : "相似連拍組（共 \(grp.items.count) 張）")
+                .font(.caption.bold()).foregroundColor(.secondary)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(grp.items) { item in
+                        photoThumbnailCard(item: item, isBest: item.id == grp.bestID)
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .liquidGlassCard(cornerRadius: 18, interactive: false)
+    }
+
+    private func photoThumbnailCard(item: MediaItem, isBest: Bool) -> some View {
+        let isChecked = checkedIDs.contains(item.id)
+        let borderColor: Color = isBest ? .green : (isChecked ? .red : .clear)
+        return ZStack(alignment: .topTrailing) {
+            MediaThumbnailCell(item: item, isSelected: false, onToggleSelect: {}, onPreview: {})
+                .frame(width: 96, height: 112)
+                .cornerRadius(12)
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderColor, lineWidth: 2.5))
+                .onTapGesture {
+                    if isChecked { checkedIDs.remove(item.id) } else { checkedIDs.insert(item.id) }
+                }
+
+            if isBest {
+                Text("✨ 最佳")
+                    .font(.system(size: 10, weight: .bold))
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Color.green).foregroundColor(.white).clipShape(Capsule())
+                    .padding(5)
+            } else {
+                Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
+                    .font(.title3).foregroundColor(isChecked ? .red : .white)
+                    .shadow(radius: 2).padding(6)
+            }
         }
     }
 
