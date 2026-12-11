@@ -6,10 +6,17 @@ struct ToolboxTabView: View {
     let isEN: Bool
     let onOpenBrowser: () -> Void
     var onJumpToCompress: ((String) -> Void)? = nil
-    @State private var activeSheet: ActiveTool?
 
-    enum ActiveTool: Identifiable {
-        case collage, videoClip, reels, audio, ocr, qr, cangjie, notes
+    @State private var activeSheetTool: SheetTool?
+    @State private var activeFullScreenTool: FullScreenTool?
+
+    enum SheetTool: Identifiable {
+        case collage, audio, ocr, qr, cangjie, notes
+        var id: Int { hashValue }
+    }
+
+    enum FullScreenTool: Identifiable {
+        case videoClip, reels
         var id: Int { hashValue }
     }
 
@@ -24,73 +31,119 @@ struct ToolboxTabView: View {
                     Button(action: onOpenBrowser) {
                         HStack(spacing: 12) {
                             Image(systemName: vm.selectedIDs.isEmpty ? "photo.badge.plus" : "checkmark.circle.fill")
-                                .font(.title2).foregroundColor(.accentColor)
+                                .font(.title2)
+                                .foregroundColor(.accentColor)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(vm.selectedIDs.isEmpty ? (isEN ? "Pick Media First" : "尚未挑選相片或影片") : (isEN ? "\(vm.selectedIDs.count) Selected" : "已挑選 \(vm.selectedIDs.count) 個項目")).font(.headline)
-                                Text(isEN ? "\(photos.count) Photos · \(videos.count) Videos" : "\(photos.count) 張相 · \(videos.count) 段片（點擊重選）").font(.caption).foregroundColor(.secondary)
+                                Text(vm.selectedIDs.isEmpty ? (isEN ? "Pick Media First" : "尚未挑選相片或影片") : (isEN ? "\(vm.selectedIDs.count) Selected" : "已挑選 \(vm.selectedIDs.count) 個項目"))
+                                    .font(.headline)
+                                    .foregroundColor(.primary)
+                                Text(isEN ? "\(photos.count) Photos · \(videos.count) Videos" : "\(photos.count) 張相 · \(videos.count) 段片（點擊重選）")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
                             }
                             Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(.secondary)
+                            Image(systemName: "chevron.right")
+                                .foregroundColor(.secondary)
                         }
                         .padding()
                         .liquidGlassCard(cornerRadius: 18, interactive: true)
-                    }.buttonStyle(LiquidSpringButtonStyle())
-
+                    }
+                    .buttonStyle(LiquidSpringButtonStyle())
                     LazyVGrid(columns: cols, spacing: 12) {
-                        ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: false) { activeSheet = .collage }
-                        ToolCard(title: isEN ? "Video Studio" : "極速剪片", icon: "scissors", colors: [.purple, .pink], disabled: videos.isEmpty) { activeSheet = .videoClip }
-                        ToolCard(title: isEN ? "Extract M4A" : "提取純音訊", icon: "waveform", colors: [.orange, .red], disabled: videos.isEmpty) { activeSheet = .audio }
-                        ToolCard(title: isEN ? "Offline OCR" : "離線掃字", icon: "text.viewfinder", colors: [.mint, .teal], disabled: photos.isEmpty) { activeSheet = .ocr }
+                        ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", disabled: false) {
+                            activeSheetTool = .collage
+                        }
+                        ToolCard(title: isEN ? "Video Studio" : "極速剪片", icon: "scissors", disabled: videos.isEmpty) {
+                            activeFullScreenTool = .videoClip
+                        }
+                        ToolCard(title: isEN ? "Extract M4A" : "提取純音訊", icon: "waveform", disabled: videos.isEmpty) {
+                            activeSheetTool = .audio
+                        }
+                        ToolCard(title: isEN ? "Offline OCR" : "離線掃字", icon: "text.viewfinder", disabled: photos.isEmpty) {
+                            activeSheetTool = .ocr
+                        }
                     }
 
                     VStack(spacing: 10) {
-                        ToolRow(title: isEN ? "IG Reels Studio (9:16)" : "🎬 極速 Reels / Story 模式（12款IG濾鏡）", icon: "film.stack", color: .pink) { activeSheet = .reels }
-                        ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill", color: .indigo) { activeSheet = .cangjie }
-                        ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right", color: .green) { activeSheet = .notes }
-                        ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode", color: .blue) { activeSheet = .qr }
+                        ToolRow(title: isEN ? "IG Reels Studio (9:16)" : "極速 Reels / Story 模式（12款IG濾鏡）", icon: "film.stack") {
+                            activeFullScreenTool = .reels
+                        }
+                        ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill") {
+                            activeSheetTool = .cangjie
+                        }
+                        ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right") {
+                            activeSheetTool = .notes
+                        }
+                        ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode") {
+                            activeSheetTool = .qr
+                        }
                     }
-                }.padding()
+                }
+                .padding()
             }
             .liquidAmbientBackground()
             .navigationTitle(isEN ? "Toolbox" : "瑞士軍刀工具箱")
-            .sheet(item: $activeSheet) { tool in
+            .fullScreenCover(item: $activeFullScreenTool) { tool in
                 switch tool {
                 case .reels:
                     ReelsEditorSheet(initialVideos: videos, isEN: isEN) { newLocalId in
-                        activeSheet = nil
+                        activeFullScreenTool = nil
                         onJumpToCompress?(newLocalId)
                     }
-                case .collage: CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
                 case .videoClip:
                     VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in
-                        activeSheet = nil
+                        activeFullScreenTool = nil
                         onJumpToCompress?(newLocalId)
                     }
-                case .cangjie: CangjieSheet(isEN: isEN)
-                case .notes: CodeNotesSheet(isEN: isEN)
-                case .audio: AudioExtractSheet(video: videos.first, isEN: isEN)
-                case .ocr: OCRScannerSheet(photo: photos.first, isEN: isEN)
-                case .qr: QRGeneratorSheet(isEN: isEN)
                 }
+            }
+            .sheet(item: $activeSheetTool) { tool in
+                Group {
+                    switch tool {
+                    case .collage:
+                        CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
+                    case .cangjie:
+                        CangjieSheet(isEN: isEN)
+                    case .notes:
+                        CodeNotesSheet(isEN: isEN)
+                    case .audio:
+                        AudioExtractSheet(video: videos.first, isEN: isEN)
+                    case .ocr:
+                        OCRScannerSheet(photo: photos.first, isEN: isEN)
+                    case .qr:
+                        QRGeneratorSheet(isEN: isEN)
+                    }
+                }
+                .presentationDragIndicator(.visible)
             }
         }
     }
 }
 
 struct ToolCard: View {
-    let title: String, icon: String, colors: [Color], disabled: Bool, action: () -> Void
+    let title: String
+    let icon: String
+    let disabled: Bool
+    let action: () -> Void
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 10) {
-                Image(systemName: icon).font(.title2.bold()).foregroundColor(.white)
+                Image(systemName: icon)
+                    .font(.title2.bold())
+                    .foregroundColor(disabled ? .secondary : .accentColor)
                     .frame(width: 42, height: 42)
-                    .background(LinearGradient(colors: disabled ? [.gray] : colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .background(disabled ? Color.secondary.opacity(0.12) : Color.accentColor.opacity(0.14))
                     .cornerRadius(12)
-                Text(title).font(.subheadline.bold()).foregroundColor(disabled ? .secondary : .primary)
+                Text(title)
+                    .font(.subheadline.bold())
+                    .foregroundColor(disabled ? .secondary : .primary)
             }
-            .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlassCard(cornerRadius: 18, interactive: !disabled)
-            .opacity(disabled ? 0.55 : 1)
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+            .opacity(disabled ? 0.6 : 1)
         }
         .buttonStyle(LiquidSpringButtonStyle())
         .disabled(disabled)
@@ -98,17 +151,29 @@ struct ToolCard: View {
 }
 
 struct ToolRow: View {
-    let title: String, icon: String, color: Color, action: () -> Void
+    let title: String
+    let icon: String
+    let action: () -> Void
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                Image(systemName: icon).foregroundColor(color).frame(width: 34, height: 34).background(color.opacity(0.15)).cornerRadius(10)
-                Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+                Image(systemName: icon)
+                    .foregroundColor(.accentColor)
+                    .frame(width: 34, height: 34)
+                    .background(Color.accentColor.opacity(0.14))
+                    .cornerRadius(10)
+                Text(title)
+                    .font(.subheadline.bold())
+                    .foregroundColor(.primary)
                 Spacer()
-                Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
             .padding(12)
-            .liquidGlassCard(cornerRadius: 16, interactive: true)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
         }
         .buttonStyle(LiquidSpringButtonStyle())
     }
@@ -120,6 +185,7 @@ struct AudioExtractSheet: View {
     @State private var name = "Extracted_Audio"
     @State private var status = ""
     @State private var url: URL?
+
     var body: some View {
         NavigationStack {
             Form {
@@ -134,8 +200,13 @@ struct AudioExtractSheet: View {
                 }
                 if !status.isEmpty { Text(status).font(.caption).foregroundColor(.green) }
                 if let u = url { ShareLink(item: u) }
-            }.navigationTitle(isEN ? "Extract Audio" : "提取純音訊")
-            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+            }
+            .navigationTitle(isEN ? "Extract Audio" : "提取純音訊")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
         }
     }
 }
@@ -143,6 +214,7 @@ struct OCRScannerSheet: View {
     let photo: MediaItem?, isEN: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+
     var body: some View {
         NavigationStack {
             VStack {
@@ -159,7 +231,11 @@ struct OCRScannerSheet: View {
                 .padding(.bottom)
             }
             .navigationTitle(isEN ? "Offline OCR" : "離線掃字")
-            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
             .onAppear {
                 guard let p = photo else { return }
                 Task {
@@ -177,6 +253,7 @@ struct QRGeneratorSheet: View {
     let isEN: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var input = "MyPhotoCompressor"
+
     var body: some View {
         NavigationStack {
             Form {
@@ -189,7 +266,11 @@ struct QRGeneratorSheet: View {
                 }
             }
             .navigationTitle("QR Code")
-            .toolbar { Button(isEN ? "Done" : "完成") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(isEN ? "Done" : "完成") { dismiss() }
+                }
+            }
         }
     }
 }
