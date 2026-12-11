@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import Photos
+
 struct ToastOverlay: ViewModifier {
     @Binding var show: Bool
     let message: String
@@ -16,9 +17,11 @@ struct ToastOverlay: ViewModifier {
         }
     }
 }
+
 extension View {
     func toast(isPresented:Binding<Bool>, message:String) -> some View { self.modifier(ToastOverlay(show:isPresented,message:message)) }
 }
+
 struct OnboardingTipSheet: View {
     @Binding var show: Bool
     var body: some View {
@@ -34,6 +37,7 @@ struct OnboardingTipSheet: View {
         }.padding(20).frame(maxWidth:.infinity)
     }
 }
+
 struct VideoClipSheet: View {
     let selectedVideos: [MediaItem]
     let isEN: Bool
@@ -79,13 +83,13 @@ struct VideoClipSheet: View {
     @State private var showToast = false
     @State private var toastText = ""
     @State private var showOnboarding = false
+    
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
                 RadialGradient(colors: [Color.pink.opacity(0.14), Color.indigo.opacity(0.12), .clear], center: .bottom, startRadius: 20, endRadius: 420)
                     .ignoresSafeArea()
-
                 VStack(spacing:8) {
                     liveUnifiedPreview.frame(maxWidth:.infinity).frame(height:265).cornerRadius(12).padding(.horizontal,12)
                     controlActionBar.padding(.horizontal,12)
@@ -125,7 +129,9 @@ struct VideoClipSheet: View {
             }
         }.toast(isPresented:$showToast,message:toastText)
     }
+    
     private func showToastMessage(_ msg:String) { toastText=msg; withAnimation{showToast=true} }
+    
     private var liveUnifiedPreview: some View {
         ZStack {
             Color(white:0.08)
@@ -149,6 +155,7 @@ struct VideoClipSheet: View {
             }
         }
     }
+    
     private var controlActionBar: some View {
         HStack(spacing:10) {
             Button{splitAtPlayhead()}label:{Image(systemName:"scissors").padding(6).background(Color.yellow.opacity(0.22)).clipShape(Circle())}.buttonStyle(LiquidSpringButtonStyle()).tint(.yellow)
@@ -165,16 +172,19 @@ struct VideoClipSheet: View {
             Text("\(currentTime.fmtTimeString())/\(totalDuration.fmtTimeString())").font(.caption2.monospacedDigit()).foregroundColor(.gray)
         }.font(.caption).foregroundColor(.white).padding(.horizontal,10).padding(.vertical,6).liquidGlassCard(cornerRadius:14,interactive:true)
     }
+    
     private func copyCurrentSegment() {
         guard segments.indices.contains(selectedSegIdx) else { return }
         copiedSegment = segments[selectedSegIdx]; showToastMessage("已複製片段"); debounceTriggerAutoSave()
     }
+    
     private func pasteSegment() {
         guard var seg = copiedSegment else { return }
         recordHistory()
         seg = VideoClipSegment(phAssetLocalId:seg.phAssetLocalId,asset:seg.asset,creationDate:seg.creationDate,maxAssetDuration:seg.maxAssetDuration,trimStart:seg.trimStart,trimEnd:seg.trimEnd,speed:seg.speed,filter:seg.filter,filterIntensity:seg.filterIntensity,mirror:seg.mirror,transitionNext:.none,thumbnails:seg.thumbnails)
         segments.append(seg); showToastMessage("已貼上片段"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private var capCutBottomIconBar: some View {
         let items:[(String,String,Int)] = [("片段剪輯","scissors",0),("畫布比例","aspectratio",1),("單段濾鏡","camera.filters",2),("自由字幕","textformat",3),("多段音效","music.note",4)]
         return HStack(spacing:4) {
@@ -199,6 +209,7 @@ struct VideoClipSheet: View {
             }
         }.padding(5).liquidGlassCapsule(interactive:true)
     }
+    
     @ViewBuilder private var bottomToolPanel: some View {
         VStack(spacing:8) {
             if !statusMsg.isEmpty { Text(statusMsg).font(.caption2).foregroundColor(.yellow) }
@@ -228,7 +239,8 @@ struct VideoClipSheet: View {
                     }
                     HStack {
                         Toggle("本段鏡像",isOn:Binding(get:{segments[selectedSegIdx].mirror},set:{recordHistory();segments[selectedSegIdx].mirror=$0;debounceTriggerAutoSave();scheduleRebuildFull()}))
-                        Toggle("分屏對比",isOn:Binding(get:{splitFilterRatio!=nil},set:{splitFilterRatio=$0 ? 0.5:nil;debounceTriggerAutoSave();scheduleRebuildFull()}))
+                        // ---- 修復：$0 ? 0.5 : nil 補齊空格
+                        Toggle("分屏對比", isOn: Binding(get: { splitFilterRatio != nil }, set: { splitFilterRatio = $0 ? 0.5 : nil; debounceTriggerAutoSave(); scheduleRebuildFull() }))
                     }.font(.caption)
                 }
             } else if activeTool == 3 {
@@ -263,11 +275,13 @@ struct VideoClipSheet: View {
             }
         }.padding(11).liquidGlassCard(cornerRadius:16,interactive:true)
     }
+    
     private func recordHistory() {
         undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
         if undoStack.count>10 { undoStack.removeFirst() }
         redoStack.removeAll()
     }
+    
     private func performUndo() {
         guard let prev = undoStack.popLast() else { return }
         redoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
@@ -275,6 +289,7 @@ struct VideoClipSheet: View {
         selectedSegIdx=min(selectedSegIdx,max(0,segments.count-1))
         showToastMessage("已撤銷"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func performRedo() {
         guard let next = redoStack.popLast() else { return }
         undoStack.append(EditorSnapshot(segments:segments,subtitles:subtitles,audioTracks:audioTracks))
@@ -282,6 +297,7 @@ struct VideoClipSheet: View {
         selectedSegIdx=min(selectedSegIdx,max(0,segments.count-1))
         showToastMessage("已重做"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func debounceTriggerAutoSave() {
         draftSaveTask?.cancel()
         draftSaveTask = Task {
@@ -290,6 +306,7 @@ struct VideoClipSheet: View {
             await MainActor.run { saveDraftNow() }
         }
     }
+    
     private func saveDraftNow() {
         guard !segments.isEmpty else { return }
         let draftVideoSegments = segments.map { seg in
@@ -301,6 +318,7 @@ struct VideoClipSheet: View {
         let draft = ClipAutoDraft(draftCreated:Date(),draftModified:Date(),clipSegments:draftVideoSegments,subtitleItems:subtitles,audioItems:draftAudioItems,totalDuration:totalDuration,currentPlayTime:currentTime,ratio:ratio,blurBg:blurBg,splitFilterRatio:splitFilterRatio.map{Double($0)},muteOriginal:muteOriginal,originalVol:originalVol)
         do { try ClipDraftIO.saveAutoDraft(draft) } catch { showToastMessage("草稿儲存失敗：\(error.localizedDescription)") }
     }
+    
     private func restoreFromDraft(_ draft:ClipAutoDraft) async {
         var restoredSegments:[VideoClipSegment] = []
         var missingAsset = false
@@ -316,7 +334,8 @@ struct VideoClipSheet: View {
         for dAud in draft.audioItems {
             let url = ClipDraftIO.getAudioFileURL(sandboxFileName:dAud.sandboxFileName)
             guard FileManager.default.fileExists(atPath:url.path) else { missingAsset=true; continue }
-            restoredAudios.append(AudioTrackItem(id:UUID(),name:dAud.name,url:url,sandboxFileName:dAud.sandboxFileName,startSec:dAud.startSec,durationSec:dAud.durationSec,volume:dAud.volume,fadeInSec:dAud.fadeInSec,fadeOutSec:dAud.fadeOutSec))
+            // ---- 修復：移除多餘 id: UUID()
+            restoredAudios.append(AudioTrackItem(name: dAud.name, url: url, sandboxFileName: dAud.sandboxFileName, startSec: dAud.startSec, durationSec: dAud.durationSec, volume: dAud.volume, fadeInSec: dAud.fadeInSec, fadeOutSec: dAud.fadeOutSec))
         }
         await MainActor.run {
             segments=restoredSegments; subtitles=draft.subtitleItems; audioTracks=restoredAudios
@@ -327,6 +346,7 @@ struct VideoClipSheet: View {
             startTimeObserver(); scheduleRebuildFull()
         }
     }
+    
     private func liveThrottleRebuild() {
         liveThrottleTask?.cancel()
         liveThrottleTask = Task {
@@ -335,6 +355,7 @@ struct VideoClipSheet: View {
             await MainActor.run { scheduleRebuildFull(skipRecord:true) }
         }
     }
+    
     private func scheduleRebuildFull(skipRecord:Bool=false) {
         let wasPlaying = isPlaying; let targetSec = currentTime
         Task {
@@ -358,6 +379,7 @@ struct VideoClipSheet: View {
             }
         }
     }
+    
     private func initSegments() async {
         var list:[VideoClipSegment] = []
         for item in selectedVideos {
@@ -374,6 +396,7 @@ struct VideoClipSheet: View {
             startTimeObserver(); scheduleRebuildFull()
         }
     }
+    
     private func splitAtPlayhead() {
         var acc=0.0
         for i in segments.indices {
@@ -393,21 +416,25 @@ struct VideoClipSheet: View {
         }
         showToastMessage("⚠️ 請將紅播放頭移到片段內再分割")
     }
+    
     private func deleteSelectedSegment() {
         guard segments.count > 1, segments.indices.contains(selectedSegIdx) else { showToastMessage("⚠️ 至少保留一段影片"); return }
         recordHistory(); segments.remove(at: selectedSegIdx); selectedSegIdx = max(0, selectedSegIdx - 1)
         showToastMessage("已刪除片段"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func moveSegment(offset: Int) {
         let dest = selectedSegIdx + offset
         guard segments.indices.contains(selectedSegIdx), segments.indices.contains(dest) else { return }
         recordHistory(); segments.swapAt(selectedSegIdx, dest); selectedSegIdx = dest
         showToastMessage("已移動片段"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func setTransition(at idx: Int, type: ClipTransitionType) {
         recordHistory(); segments[idx].transitionNext = type
         showToastMessage("已設定轉場：\(type.rawValue)"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func addSubtitle() {
         guard !subInput.isEmpty else { showToastMessage("⚠️ 請輸入字幕文字"); return }
         recordHistory()
@@ -415,6 +442,7 @@ struct VideoClipSheet: View {
         subtitles.append(newSub); selectedSubID = newSub.id; subInput = ""; isInputFocused = false
         showToastMessage("已新增字幕"); debounceTriggerAutoSave(); scheduleRebuildFull()
     }
+    
     private func handleAudioImport(_ res: Result<URL, Error>) {
         guard case .success(let u) = res else { return }
         let granted = u.startAccessingSecurityScopedResource()
@@ -432,23 +460,28 @@ struct VideoClipSheet: View {
             }
         }
     }
+    
     private func scrubTo(_ sec: Double) {
         if isPlaying { player.pause(); isPlaying = false }
         guard !isSeeking else { return }
         isSeeking = true
         player.seek(to: CMTime(seconds: sec, preferredTimescale: 600), toleranceBefore: CMTime(seconds: 0.5, preferredTimescale: 600), toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { _ in isSeeking = false }
     }
+    
     private func startTimeObserver() {
         if let obs = timeObserver { player.removeTimeObserver(obs) }
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.05, preferredTimescale: 600), queue: .main) { t in
             if isPlaying { currentTime = CMTimeGetSeconds(t); if currentTime >= totalDuration - 0.05 { isPlaying = false; player.pause(); currentTime = 0; player.seek(to: .zero) } }
         }
     }
+    
     private func cleanupAll() {
         rebuildTask?.cancel(); liveThrottleTask?.cancel(); draftSaveTask?.cancel(); player.pause()
         if let obs = timeObserver { player.removeTimeObserver(obs); timeObserver = nil }
     }
+    
     private func togglePlay() { if isPlaying { player.pause(); isPlaying = false } else { player.play(); isPlaying = true } }
+    
     private func exportFinalVideo() {
         isExporting = true; statusMsg = "正在渲染匯出..."
         Task {
@@ -467,6 +500,7 @@ struct VideoClipSheet: View {
         }
     }
 }
+
 struct RawAVPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     var gravity: AVLayerVideoGravity = .resizeAspect
