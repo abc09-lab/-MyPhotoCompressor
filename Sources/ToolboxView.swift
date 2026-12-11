@@ -9,7 +9,7 @@ struct ToolboxTabView: View {
     @State private var activeSheet: ActiveTool?
 
     enum ActiveTool: Identifiable {
-        case collage, videoClip, audio, ocr, qr, cangjie, notes
+        case collage, videoClip, reels, audio, ocr, qr, cangjie, notes
         var id: Int { hashValue }
     }
 
@@ -37,13 +37,14 @@ struct ToolboxTabView: View {
                     }.buttonStyle(LiquidSpringButtonStyle())
 
                     LazyVGrid(columns: cols, spacing: 12) {
-                        ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: photos.isEmpty) { activeSheet = .collage }
+                        ToolCard(title: isEN ? "Collage & PDF" : "拼圖 & PDF", icon: "rectangle.grid.2x2.fill", colors: [.blue, .cyan], disabled: false) { activeSheet = .collage }
                         ToolCard(title: isEN ? "Video Studio" : "極速剪片", icon: "scissors", colors: [.purple, .pink], disabled: videos.isEmpty) { activeSheet = .videoClip }
                         ToolCard(title: isEN ? "Extract M4A" : "提取純音訊", icon: "waveform", colors: [.orange, .red], disabled: videos.isEmpty) { activeSheet = .audio }
                         ToolCard(title: isEN ? "Offline OCR" : "離線掃字", icon: "text.viewfinder", colors: [.mint, .teal], disabled: photos.isEmpty) { activeSheet = .ocr }
                     }
 
                     VStack(spacing: 10) {
+                        ToolRow(title: isEN ? "IG Reels Studio (9:16)" : "🎬 極速 Reels / Story 模式（12款IG濾鏡）", icon: "film.stack", color: .pink) { activeSheet = .reels }
                         ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill", color: .indigo) { activeSheet = .cangjie }
                         ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right", color: .green) { activeSheet = .notes }
                         ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode", color: .blue) { activeSheet = .qr }
@@ -54,6 +55,11 @@ struct ToolboxTabView: View {
             .navigationTitle(isEN ? "Toolbox" : "瑞士軍刀工具箱")
             .sheet(item: $activeSheet) { tool in
                 switch tool {
+                case .reels:
+                    ReelsEditorSheet(initialVideos: videos, isEN: isEN) { newLocalId in
+                        activeSheet = nil
+                        onJumpToCompress?(newLocalId)
+                    }
                 case .collage: CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
                 case .videoClip:
                     VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in

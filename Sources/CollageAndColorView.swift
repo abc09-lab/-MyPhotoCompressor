@@ -9,7 +9,9 @@ struct CollageAndColorSheet: View {
 
     @State private var layoutMode: CollageLayoutMode = .grid
     @State private var aspectRatio: CollageAspectRatio = .square
+    @State private var igFilter: IGFilterStyle = .none
     @State private var filterPreset: CollageFilterPreset = .none
+    @State private var polaroidCaption: String = ""
     @State private var fitFullImage: Bool = false
     @State private var columns: Int = 2
     @State private var innerSpacing: Double = 12
@@ -41,7 +43,6 @@ struct CollageAndColorSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
-                // 1. 預覽畫布（點擊可全屏放大睇細節）
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black.opacity(0.25))
                     if let img = previewImage {
@@ -67,16 +68,14 @@ struct CollageAndColorSheet: View {
                 }
                 .frame(height: 240).liquidGlassCard(cornerRadius: 20, interactive: false).padding(.horizontal, 12)
 
-                // 2. 相片次序管理條（◀ ▶ 調次序、✕ 刪除、＋ 追加相片）
                 photoOrderStrip
 
-                // 3. 模式與控制台分頁
                 Picker("", selection: $layoutMode) {
                     ForEach(CollageLayoutMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented).padding(.horizontal, 12).onChange(of: layoutMode) { _, _ in refreshLivePreview() }
 
                 Picker("", selection: $activeTab) {
-                    Text("排版邊框").tag(0); Text("濾鏡修色").tag(1); Text("匯出 PDF").tag(2)
+                    Text("排版邊框").tag(0); Text("IG濾鏡修色").tag(1); Text("匯出 PDF").tag(2)
                 }.pickerStyle(.segmented).padding(.horizontal, 12)
 
                 ScrollView {
@@ -167,6 +166,7 @@ struct CollageAndColorSheet: View {
             }.padding(.horizontal, 12).padding(.vertical, 2)
         }
     }
+
     private var layoutControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             if layoutMode == .grid {
@@ -195,20 +195,21 @@ struct CollageAndColorSheet: View {
             if layoutMode != .nineGridCut {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("內間距（相片之間）：\(Int(innerSpacing)) px").font(.caption.bold())
-                    Slider(value: $innerSpacing, in: 0...60, step: 4)
-                        .onChange(of: innerSpacing) { _, _ in refreshLivePreview() }
+                    Slider(value: $innerSpacing, in: 0...60, step: 4).onChange(of: innerSpacing) { _, _ in refreshLivePreview() }
                 }
-
                 VStack(alignment: .leading, spacing: 2) {
                     Text("外邊框（畫布四周）：\(Int(outerMargin)) px").font(.caption.bold())
-                    Slider(value: $outerMargin, in: 0...80, step: 4)
-                        .onChange(of: outerMargin) { _, _ in refreshLivePreview() }
+                    Slider(value: $outerMargin, in: 0...80, step: 4).onChange(of: outerMargin) { _, _ in refreshLivePreview() }
                 }
-
                 VStack(alignment: .leading, spacing: 2) {
                     Text("相片圓角弧度：\(Int(cornerRadius)) px").font(.caption.bold())
-                    Slider(value: $cornerRadius, in: 0...60, step: 4)
-                        .onChange(of: cornerRadius) { _, _ in refreshLivePreview() }
+                    Slider(value: $cornerRadius, in: 0...60, step: 4).onChange(of: cornerRadius) { _, _ in refreshLivePreview() }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("拍立得底部文字簽名（留空則不顯示）：").font(.caption.bold())
+                    TextField("例如：2026.12 Wan Chai, Hong Kong", text: $polaroidCaption)
+                        .textFieldStyle(.roundedBorder)
+                        .onChange(of: polaroidCaption) { _, _ in refreshLivePreview() }
                 }
             }
 
@@ -216,19 +217,13 @@ struct CollageAndColorSheet: View {
                 Text(layoutMode == .nineGridCut ? "九宮格預覽線顏色：" : "畫布背景底色：").font(.caption.bold())
                 HStack(spacing: 12) {
                     ForEach(0..<bgPresets.count, id: \.self) { i in
-                        Button {
-                            bgPresetIdx = i
-                            refreshLivePreview()
-                        } label: {
+                        Button { bgPresetIdx = i; refreshLivePreview() } label: {
                             VStack(spacing: 4) {
-                                Circle()
-                                    .fill(bgPresets[i].color)
-                                    .frame(width: 30, height: 30)
+                                Circle().fill(bgPresets[i].color).frame(width: 30, height: 30)
                                     .overlay(Circle().stroke(bgPresetIdx == i ? Color.accentColor : Color.gray.opacity(0.4), lineWidth: bgPresetIdx == i ? 3 : 1))
                                 Text(bgPresets[i].name).font(.system(size: 10))
                             }
-                        }
-                        .buttonStyle(.plain)
+                        }.buttonStyle(.plain)
                     }
                 }
             }
@@ -240,7 +235,28 @@ struct CollageAndColorSheet: View {
     private var colorControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("一鍵電影調色預設：").font(.caption.bold())
+                Text("✨ IG 經典及落架復古濾鏡：").font(.caption.bold()).foregroundColor(.pink)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(IGFilterStyle.allCases, id: \.self) { style in
+                            Button {
+                                igFilter = style
+                                refreshLivePreview()
+                            } label: {
+                                Text(style.rawValue)
+                                    .font(.caption.bold())
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(igFilter == style ? Color.pink : Color.secondary.opacity(0.18))
+                                    .foregroundColor(igFilter == style ? .white : .primary)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("一鍵調色預設：").font(.caption.bold())
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(CollageFilterPreset.allCases, id: \.self) { preset in
@@ -250,8 +266,7 @@ struct CollageAndColorSheet: View {
                             } label: {
                                 Text(preset.rawValue)
                                     .font(.caption.bold())
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
                                     .background(filterPreset == preset ? Color.accentColor : Color.secondary.opacity(0.18))
                                     .foregroundColor(filterPreset == preset ? .white : .primary)
                                     .clipShape(Capsule())
@@ -274,7 +289,7 @@ struct CollageAndColorSheet: View {
                 Slider(value: $saturation, in: 0.0...1.8, step: 0.1).onChange(of: saturation) { _, _ in refreshLivePreview() }
             }
             Button("重置全部濾鏡與修色") {
-                filterPreset = .none; brightness = 0.0; contrast = 1.0; saturation = 1.0
+                igFilter = .none; filterPreset = .none; brightness = 0.0; contrast = 1.0; saturation = 1.0
                 refreshLivePreview()
             }
             .font(.caption.bold())
@@ -282,7 +297,6 @@ struct CollageAndColorSheet: View {
         .padding(14)
         .liquidGlassCard(cornerRadius: 18, interactive: false)
     }
-
     private var exportControlsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
             TextField("輸入輸出檔名", text: $outputName)
@@ -330,9 +344,9 @@ struct CollageAndColorSheet: View {
             return
         }
         let adjusted = loadedRawImages.map {
-            CollageAndColorEngine.applyColorAndPreset(to: $0, preset: filterPreset, brightness: brightness, contrast: contrast, saturation: saturation)
+            CollageAndColorEngine.applyColorAndPreset(to: $0, igFilter: igFilter, preset: filterPreset, brightness: brightness, contrast: contrast, saturation: saturation)
         }
-        previewImage = CollageAndColorEngine.renderCollage(
+        if var img = CollageAndColorEngine.renderCollage(
             images: adjusted,
             mode: layoutMode,
             columns: columns,
@@ -343,7 +357,12 @@ struct CollageAndColorSheet: View {
             fitFullImage: fitFullImage,
             bgColor: bgPresets[bgPresetIdx].ui,
             isPreview: true
-        )
+        ) {
+            if layoutMode != .nineGridCut {
+                img = CollageAndColorEngine.appendPolaroidCaption(polaroidCaption, to: img, bgColor: bgPresets[bgPresetIdx].ui, isPreview: true)
+            }
+            previewImage = img
+        }
     }
 
     private func runExport(asPDF: Bool) {
@@ -352,7 +371,7 @@ struct CollageAndColorSheet: View {
         statusText = "正在生成高清成品…"
         Task {
             let adjusted = loadedRawImages.map {
-                CollageAndColorEngine.applyColorAndPreset(to: $0, preset: filterPreset, brightness: brightness, contrast: contrast, saturation: saturation)
+                CollageAndColorEngine.applyColorAndPreset(to: $0, igFilter: igFilter, preset: filterPreset, brightness: brightness, contrast: contrast, saturation: saturation)
             }
             if asPDF {
                 let url = CollageAndColorEngine.exportImagesToPDF(images: adjusted, filename: outputName)
@@ -363,7 +382,7 @@ struct CollageAndColorSheet: View {
                     for tile in tiles { PHAssetChangeRequest.creationRequestForAsset(from: tile) }
                 }
                 await MainActor.run { statusText = "✅ 已切出 9 張高清圖並依序儲存至相簿！"; isWorking = false }
-            } else if let finalImg = CollageAndColorEngine.renderCollage(
+            } else if var finalImg = CollageAndColorEngine.renderCollage(
                 images: adjusted,
                 mode: layoutMode,
                 columns: columns,
@@ -375,6 +394,9 @@ struct CollageAndColorSheet: View {
                 bgColor: bgPresets[bgPresetIdx].ui,
                 isPreview: false
             ) {
+                if layoutMode != .nineGridCut {
+                    finalImg = CollageAndColorEngine.appendPolaroidCaption(polaroidCaption, to: finalImg, bgColor: bgPresets[bgPresetIdx].ui, isPreview: false)
+                }
                 try? await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: finalImg) }
                 await MainActor.run { previewImage = finalImg; statusText = "✅ 高清拼圖已儲存至相簿！"; isWorking = false }
             }

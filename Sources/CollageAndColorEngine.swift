@@ -26,6 +26,14 @@ enum CollageAspectRatio: String, CaseIterable {
     }
 }
 
+enum CollageFilterPreset: String, CaseIterable {
+    case none = "原色"
+    case fresh = "日系清新"
+    case vintage = "港產懷舊"
+    case film = "富士膠片"
+    case mono = "高級黑白"
+}
+
 enum CollageAndColorEngine {
     static func loadImages(from items: [MediaItem], maxPixel: CGFloat = 1600) async -> [UIImage] {
         var imgs: [UIImage] = []
@@ -44,25 +52,52 @@ enum CollageAndColorEngine {
         }
     }
 
-    static func applyColorAdjust(to image: UIImage, brightness: Double, contrast: Double, saturation: Double) -> UIImage {
-        guard abs(brightness) > 0.001 || abs(contrast - 1.0) > 0.001 || abs(saturation - 1.0) > 0.001 else { return image }
-        guard let ciImg = CIImage(image: image), let filter = CIFilter(name: "CIColorControls") else { return image }
-        filter.setValue(ciImg, forKey: kCIInputImageKey)
-        filter.setValue(brightness, forKey: kCIInputBrightnessKey)
-        filter.setValue(contrast, forKey: kCIInputContrastKey)
-        filter.setValue(saturation, forKey: kCIInputSaturationKey)
-        let ctx = CIContext()
-        if let out = filter.outputImage, let cg = ctx.createCGImage(out, from: out.extent) {
-            return UIImage(cgImage: cg)
+    static func applyColorAndPreset(to image: UIImage, igFilter: IGFilterStyle = .none, preset: CollageFilterPreset = .none, brightness: Double, contrast: Double, saturation: Double) -> UIImage {
+        let baseImg = igFilter == .none ? image : IGFilterEngine.apply(igFilter, to: image)
+        guard var ciImg = CIImage(image: baseImg) else { return baseImg }
+
+        switch preset {
+        case .none: break
+        case .fresh:
+            ciImg = ciImg.applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: 0.04, kCIInputContrastKey: 0.94, kCIInputSaturationKey: 1.08])
+        case .vintage:
+            ciImg = ciImg.applyingFilter("CIPhotoEffectInstant")
+        case .film:
+            ciImg = ciImg.applyingFilter("CIPhotoEffectTransfer")
+        case .mono:
+            ciImg = ciImg.applyingFilter("CIPhotoEffectNoir")
         }
-        return image
+
+        if abs(brightness) > 0.001 || abs(contrast - 1.0) > 0.001 || abs(saturation - 1.0) > 0.001 {
+            ciImg = ciImg.applyingFilter("CIColorControls", parameters: [
+                kCIInputBrightnessKey: brightness,
+                kCIInputContrastKey: contrast,
+                kCIInputSaturationKey: saturation
+            ])
+        }
+        let ctx = CIContext()
+        if let cg = ctx.createCGImage(ciImg, from: ciImg.extent) { return UIImage(cgImage: cg) }
+        return baseImg
     }
 
-    static func renderCollage(images: [UIImage], mode: CollageLayoutMode, columns: Int, spacing: CGFloat, cornerRadius: CGFloat, aspect: CollageAspectRatio, bgColor: UIColor, isPreview: Bool = false) -> UIImage? {
+    static func renderCollage(
+        images: [UIImage],
+        mode: CollageLayoutMode,
+        columns: Int,
+        innerSpacing: CGFloat,
+        outerMargin: CGFloat,
+        cornerRadius: CGFloat,
+        aspect: CollageAspectRatio,
+        fitFullImage: Bool,
+        bgColor: UIColor,
+        isPreview: Bool = false
+    ) -> UIImage? {
         guard !images.isEmpty else { return nil }
-        let baseUnit: CGFloat = isPreview ? 420 : 1000
-        let sp = isPreview ? spacing * 0.42 : spacing
-        let rad = isPreview ? cornerRadius * 0.42 : cornerRadius
+        let scaleDown: CGFloat = isPreview ? 0.42 : 1.0
+        let baseUnit: CGFloat = 1000 * scaleDown
+        let sp = innerSpacing * scaleDown
+        let margin = outerMargin * scaleDown
+        let rad = cornerRadius * scaleDown
 
         switch mode {
         case .grid:
@@ -70,49 +105,46 @@ enum CollageAndColorEngine {
             let rows = Int(ceil(Double(images.count) / Double(cols)))
             let cellW = baseUnit
             let cellH = baseUnit / aspect.whRatio
-            let totalW = CGFloat(cols) * cellW + CGFloat(cols + 1) * sp
-            let totalH = CGFloat(rows) * cellH + CGFloat(rows + 1) * sp
+            let totalW = margin * 2 + CGFloat(cols) * cellW + CGFloat(max(0, cols - 1)) * sp
+            let totalH = margin * 2 + CGFloat(rows) * cellH + CGFloat(max(0, rows - 1)) * sp
 
             return UIGraphicsImageRenderer(size: CGSize(width: totalW, height: totalH)).image { ctx in
-                bgColor.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
+                bgColor.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
                 for (idx, img) in images.enumerated() {
                     let r = idx / cols, c = idx % cols
-                    let rect = CGRect(x: sp + CGFloat(c) * (cellW + sp), y: sp + CGFloat(r) * (cellH + sp), width: cellW, height: cellH)
-                    drawImageAspectFill(img, in: rect, cornerRadius: rad, ctx: ctx.cgContext)
+                    let rect = CGRect(x: margin + CGFloat(c) * (cellW + sp), y: margin + CGFloat(r) * (cellH + sp), width: cellW, height: cellH)
+                    drawImage(img, in: rect, cornerRadius: rad, fitFull: fitFullImage, ctx: ctx.cgContext)
                 }
             }
 
         case .verticalStitch:
             let targetW = baseUnit * 1.4
-            let innerW = max(40, targetW - sp * 2)
+            let innerW = max(40, targetW - margin * 2)
             let heights = images.map { innerW * ($0.size.height / max(1, $0.size.width)) }
-            let totalH = heights.reduce(0, +) + CGFloat(images.count + 1) * sp
+            let totalH = margin * 2 + heights.reduce(0, +) + CGFloat(max(0, images.count - 1)) * sp
 
             return UIGraphicsImageRenderer(size: CGSize(width: targetW, height: totalH)).image { ctx in
-                bgColor.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: totalH))
-                var curY = sp
+                bgColor.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: targetW, height: totalH))
+                var curY = margin
                 for (idx, img) in images.enumerated() {
                     let h = heights[idx]
-                    drawImageAspectFill(img, in: CGRect(x: sp, y: curY, width: innerW, height: h), cornerRadius: rad, ctx: ctx.cgContext)
+                    drawImage(img, in: CGRect(x: margin, y: curY, width: innerW, height: h), cornerRadius: rad, fitFull: false, ctx: ctx.cgContext)
                     curY += h + sp
                 }
             }
 
         case .horizontalStitch:
             let targetH = baseUnit * 1.2
-            let innerH = max(40, targetH - sp * 2)
+            let innerH = max(40, targetH - margin * 2)
             let widths = images.map { innerH * ($0.size.width / max(1, $0.size.height)) }
-            let totalW = widths.reduce(0, +) + CGFloat(images.count + 1) * sp
+            let totalW = margin * 2 + widths.reduce(0, +) + CGFloat(max(0, images.count - 1)) * sp
 
             return UIGraphicsImageRenderer(size: CGSize(width: totalW, height: targetH)).image { ctx in
-                bgColor.setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: targetH))
-                var curX = sp
+                bgColor.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: targetH))
+                var curX = margin
                 for (idx, img) in images.enumerated() {
                     let w = widths[idx]
-                    drawImageAspectFill(img, in: CGRect(x: curX, y: sp, width: w, height: innerH), cornerRadius: rad, ctx: ctx.cgContext)
+                    drawImage(img, in: CGRect(x: curX, y: margin, width: w, height: innerH), cornerRadius: rad, fitFull: false, ctx: ctx.cgContext)
                     curX += w + sp
                 }
             }
@@ -121,7 +153,7 @@ enum CollageAndColorEngine {
             guard let first = images.first else { return nil }
             let side = baseUnit * 1.8
             return UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
-                drawImageAspectFill(first, in: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 0, ctx: ctx.cgContext)
+                drawImage(first, in: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 0, fitFull: false, ctx: ctx.cgContext)
                 if isPreview {
                     bgColor.setStroke()
                     ctx.cgContext.setLineWidth(max(3, side * 0.012))
@@ -136,10 +168,33 @@ enum CollageAndColorEngine {
         }
     }
 
+    static func appendPolaroidCaption(_ caption: String, to image: UIImage, bgColor: UIColor, isPreview: Bool) -> UIImage {
+        let trimmed = caption.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return image }
+        let footerH: CGFloat = isPreview ? 52 : 130
+        let newSize = CGSize(width: image.size.width, height: image.size.height + footerH)
+        let isDarkBg = bgColor == .black
+        let textColor: UIColor = isDarkBg ? .white : UIColor(white: 0.15, alpha: 1)
+
+        return UIGraphicsImageRenderer(size: newSize).image { ctx in
+            bgColor.setFill()
+            ctx.fill(CGRect(origin: .zero, size: newSize))
+            image.draw(at: .zero)
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.italicSystemFont(ofSize: footerH * 0.38),
+                .foregroundColor: textColor
+            ]
+            let sz = (trimmed as NSString).size(withAttributes: attrs)
+            let x = max(16, (newSize.width - sz.width) / 2)
+            let y = image.size.height + (footerH - sz.height) / 2 - (footerH * 0.06)
+            (trimmed as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: attrs)
+        }
+    }
+
     static func sliceIntoNineTiles(image: UIImage) -> [UIImage] {
         let side: CGFloat = 1200
         let squareFull = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { ctx in
-            drawImageAspectFill(image, in: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 0, ctx: ctx.cgContext)
+            drawImage(image, in: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: 0, fitFull: false, ctx: ctx.cgContext)
         }
         guard let cg = squareFull.cgImage else { return [] }
         let tileW = cg.width / 3, tileH = cg.height / 3
@@ -154,10 +209,12 @@ enum CollageAndColorEngine {
         return tiles
     }
 
-    private static func drawImageAspectFill(_ img: UIImage, in rect: CGRect, cornerRadius: CGFloat, ctx: CGContext) {
+    private static func drawImage(_ img: UIImage, in rect: CGRect, cornerRadius: CGFloat, fitFull: Bool, ctx: CGContext) {
         ctx.saveGState()
         UIBezierPath(roundedRect: rect, cornerRadius: cornerRadius).addClip()
-        let scale = max(rect.width / max(1, img.size.width), rect.height / max(1, img.size.height))
+        let scale = fitFull
+            ? min(rect.width / max(1, img.size.width), rect.height / max(1, img.size.height))
+            : max(rect.width / max(1, img.size.width), rect.height / max(1, img.size.height))
         let drawW = img.size.width * scale, drawH = img.size.height * scale
         img.draw(in: CGRect(x: rect.minX + (rect.width - drawW) / 2, y: rect.minY + (rect.height - drawH) / 2, width: drawW, height: drawH))
         ctx.restoreGState()
