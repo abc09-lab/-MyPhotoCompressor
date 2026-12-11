@@ -91,12 +91,12 @@ struct ToolboxTabView: View {
                 case .reels:
                     ReelsEditorSheet(initialVideos: videos, isEN: isEN) { newLocalId in
                         activeFullScreenTool = nil
-                        onJumpToCompress?(newAssetId: newLocalId)
+                        onJumpToCompress?(newLocalId)
                     }
                 case .videoClip:
                     VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in
                         activeFullScreenTool = nil
-                        onJumpToCompress?(newAssetId: newLocalId)
+                        onJumpToCompress?(newLocalId)
                     }
                 }
             }
