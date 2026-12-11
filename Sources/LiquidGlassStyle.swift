@@ -67,18 +67,16 @@ struct LiquidGlassCardModifier: ViewModifier {
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(scheme == .dark ? 0.32 : 0.75),
-                                Color.white.opacity(scheme == .dark ? 0.06 : 0.15),
-                                Color.white.opacity(scheme == .dark ? 0.18 : 0.45)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
+                .stroke(
+                    LinearGradient(
+                        colors: scheme == .dark
+                            ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
+                            : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
             )
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 12, x: 0, y: 6)
     }
@@ -95,10 +93,9 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                 Capsule()
                     .stroke(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(scheme == .dark ? 0.35 : 0.8),
-                                Color.white.opacity(0.08)
-                            ],
+                            colors: scheme == .dark
+                                ? [Color.white.opacity(0.32), Color.white.opacity(0.06), Color.white.opacity(0.18)]
+                                : [Color.white.opacity(0.9), Color.black.opacity(0.08), Color.white.opacity(0.6)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),

@@ -15,6 +15,7 @@ struct ContentView: View {
     @State private var showPickerSheet = false
     @State private var showGuideSheet = false
     @State private var showCompareSheet = false
+    @State private var showAICleaner = false
     @State private var photoFormat: PhotoOutputFormat = .original
     @State private var photoQuality: Double = 0.75
     @State private var photoScale: Double = 1.0
@@ -62,6 +63,9 @@ struct ContentView: View {
             if let sample = vm.selectedItemsList.first(where: { !$0.isVideo }) {
                 ComparePreviewSheet(item: sample, format: photoFormat, quality: photoQuality, scale: photoScale)
             }
+        }
+        .sheet(isPresented: $showAICleaner) {
+            AICleanerSheet(vm: vm, isEN: appLang == .en)
         }
         .onAppear {
             cleanTempDirectory()
@@ -122,6 +126,32 @@ struct ContentView: View {
                     }
                     .padding(16)
                     .liquidGlassCard(cornerRadius: 20, interactive: true)
+                    // ✨ AI 智能篩選相似連拍相
+                    Button {
+                        if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
+                        showAICleaner = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(appLang == .en ? "AI Smart Burst & Duplicate Cleaner" : "✨ AI 智能篩選相似連拍相")
+                                    .font(.subheadline.bold())
+                                Text(appLang == .en ? "Auto-pick best portrait & clear duplicates" : "自動挑出最佳人像，一鍵清理重複連拍")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .foregroundColor(.purple)
+                        .liquidGlassCard(cornerRadius: 18, interactive: true)
+                    }
+                    .buttonStyle(LiquidSpringButtonStyle())
                     // 2. 一鍵情境預設液態玻璃膠囊
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {

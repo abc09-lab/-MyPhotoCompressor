@@ -5,9 +5,16 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum CompressionEngine {
-    static func processPhoto(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> Int64? {
+    static func processPhoto(
+        asset: PHAsset,
+        originalExt: String,
+        format: PhotoOutputFormat,
+        quality: Double,
+        scale: Double,
+        onStatus: ((String) -> Void)? = nil
+    ) async -> Int64? {
         guard !Task.isCancelled,
-              let (imageData, originalSize) = await fetchFullImageData(for: asset),
+              let (imageData, originalSize) = await fetchFullImageData(for: asset, onStatus: onStatus),
               !Task.isCancelled,
               let compressedData = compressImageData(imageData, originalExt: originalExt, format: format, quality: quality, scale: scale),
               !Task.isCancelled else { return nil }
@@ -16,23 +23,59 @@ enum CompressionEngine {
     }
 
     static func previewPhotoCompress(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> (Data, Data)? {
-        guard let (origData, _) = await fetchFullImageData(for: asset),
+        guard let (origData, _) = await fetchFullImageData(for: asset, onStatus: nil),
               let compData = compressImageData(origData, originalExt: originalExt, format: format, quality: quality, scale: scale) else { return nil }
         return (origData, compData)
     }
 
-    static func processVideo(asset: PHAsset, originalSize: Int64, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> Int64? {
-        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec, targetMbps: targetMbps) else { return nil }
+    static func processVideo(
+        asset: PHAsset,
+        originalSize: Int64,
+        resolution: VideoResolutionOption,
+        codec: VideoCodecOption,
+        targetMbps: Double,
+        onStatus: ((String) -> Void)? = nil
+    ) async -> Int64? {
+        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec, targetMbps: targetMbps, onStatus: onStatus) else { return nil }
         let success = await saveMedia(data: nil, fileURL: compressedURL, isVideo: true, creationDate: asset.creationDate, location: asset.location)
         try? FileManager.default.removeItem(at: compressedURL)
         return success ? max(0, originalSize - newSize) : nil
     }
 
-    private static func fetchFullImageData(for asset: PHAsset) async -> (Data, Int)? {
+    private static func fetchFullImageData(for asset: PHAsset, onStatus: ((String) -> Void)?) async -> (Data, Int)? {
         await withCheckedContinuation { cont in
-            let opts = PHImageRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
-                cont.resume(returning: data != nil ? (data!, data!.count) : nil)
+            var resumed = false
+            let lock = NSLock()
+            func finish(_ val: (Data, Int)?) {
+                lock.lock(); defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true
+                cont.resume(returning: val)
+            }
+
+            let opts = PHImageRequestOptions()
+            opts.version = .current
+            opts.isNetworkAccessAllowed = true
+            opts.deliveryMode = .highQualityFormat
+            opts.progressHandler = { progress, error, _, _ in
+                if error != nil {
+                    finish(nil)
+                } else if progress < 1.0 {
+                    DispatchQueue.main.async { onStatus?("正在從 iCloud 下載原圖 (\(Int(progress * 100))%)…") }
+                }
+            }
+
+            let reqID = PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
+                finish(data != nil ? (data!, data!.count) : nil)
+            }
+
+            // 30 秒 iCloud 下載超時保護
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+                lock.lock(); let done = resumed; lock.unlock()
+                if !done {
+                    PHImageManager.default().cancelImageRequest(reqID)
+                    finish(nil)
+                }
             }
         }
     }
@@ -58,12 +101,40 @@ enum CompressionEngine {
         return CGImageDestinationFinalize(dest) ? (outData as Data) : nil
     }
 
-    private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> (URL, Int64)? {
+        private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double, onStatus: ((String) -> Void)?) async -> (URL, Int64)? {
         guard !Task.isCancelled else { return nil }
 
         let avAsset: AVAsset? = await withCheckedContinuation { cont in
-            let opts = PHVideoRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in cont.resume(returning: av) }
+            var resumed = false
+            let lock = NSLock()
+            func finish(_ val: AVAsset?) {
+                lock.lock(); defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true
+                cont.resume(returning: val)
+            }
+
+            let opts = PHVideoRequestOptions()
+            opts.version = .current
+            opts.isNetworkAccessAllowed = true
+            opts.deliveryMode = .highQualityFormat
+            opts.progressHandler = { progress, error, _, _ in
+                if error != nil {
+                    finish(nil)
+                } else if progress != 1.0 {
+                    DispatchQueue.main.async { onStatus?("正在從 iCloud 下載原片 (\(Int(progress * 100))%)…") }
+                }
+            }
+
+            let reqID = PHImageManager.default().requestAVAsset(forVideo: asset, options: opts) { av, _, _ in finish(av) }
+
+            DispatchQueue.global().asyncAfter(deadline: .now() + 30) {
+                lock.lock(); let done = resumed; lock.unlock()
+                if !done {
+                    PHImageManager.default().cancelImageRequest(reqID)
+                    finish(nil)
+                }
+            }
         }
         guard !Task.isCancelled, let src = avAsset, let track = try? await src.loadTracks(withMediaType: .video).first else { return nil }
 
@@ -71,7 +142,8 @@ enum CompressionEngine {
         let transform = (try? await track.load(.preferredTransform)) ?? .identity
         let tSize = natSize.applying(transform)
         let origW = abs(tSize.width), origH = abs(tSize.height)
-        let scaleFactor = max(origW, origH) > resolution.maxLongSide ? (resolution.maxLongSide / max(origW, origH)) : 1.0
+        let longSide = max(origW, origH)
+        let scaleFactor = longSide > resolution.maxLongSide ? (resolution.maxLongSide / longSide) : 1.0
         let targetW = max(2, Int((origW * scaleFactor) / 2) * 2), targetH = max(2, Int((origH * scaleFactor) / 2) * 2)
 
         let preset = codec == .hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality

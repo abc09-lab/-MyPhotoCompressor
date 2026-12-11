@@ -1,5 +1,4 @@
 import SwiftUI
-
 struct CapCutTimelineView: View {
     @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
@@ -22,6 +21,11 @@ struct CapCutTimelineView: View {
     @State private var dragInitialDouble: Double?
     @State private var showGuideLine: Bool = false
     @State private var guideLineX: CGFloat = 0
+    
+    // ===== 變更點1：新增字幕編輯狀態變數 =====
+    @State private var editingSubID: UUID? = nil
+    @State private var editingSubText: String = ""
+    @State private var showSubEditAlert: Bool = false
     
     private var pxPerSec: CGFloat { 42 * zoomScale }
     private let snapThresholdSec: Double = 0.12
@@ -114,6 +118,7 @@ struct CapCutTimelineView: View {
                                     }
                                     .shadow(color: isSel ? .yellow.opacity(0.45) : .clear, radius: 5)
                                 
+                                // ===== 變更點2：轉場按鈕放大熱區，加zIndex提升繪製層級，避免被片段遮擋 =====
                                 if idx < segments.count - 1 {
                                     Menu {
                                         ForEach(ClipTransitionType.allCases, id: \.self) { t in
@@ -123,15 +128,16 @@ struct CapCutTimelineView: View {
                                         }
                                     } label: {
                                         if seg.transitionNext == .none {
-                                            Circle().fill(Color.black.opacity(0.65)).frame(width: 18, height: 18)
-                                                .overlay(Circle().stroke(Color.white.opacity(0.45), lineWidth: 1))
-                                                .overlay(Image(systemName: "plus").font(.system(size: 9, weight: .bold)).foregroundColor(.white))
+                                            Circle().fill(Color.black.opacity(0.85)).frame(width: 24, height: 24)
+                                                .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.2))
+                                                .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundColor(.white))
                                         } else {
-                                            Text(seg.transitionNext.rawValue).font(.system(size: 9, weight: .bold)).foregroundColor(.black)
-                                                .padding(.horizontal, 5).padding(.vertical, 3).background(Color.cyan).clipShape(Capsule())
+                                            Text(seg.transitionNext.rawValue).font(.system(size: 10, weight: .bold)).foregroundColor(.black)
+                                                .padding(.horizontal, 7).padding(.vertical, 4).background(Color.cyan).clipShape(Capsule())
                                         }
                                     }
-                                    .offset(x: 9).zIndex(5)
+                                    .frame(width: 28, height: 28).contentShape(Circle()).offset(x: 14)
+                                    .zIndex(Double(segments.count - idx))
                                 }
                             }
                         }
@@ -233,6 +239,17 @@ struct CapCutTimelineView: View {
                     baseZoom = zoomScale
                 }
         )
+        // ===== 變更點2補充：字幕編輯Alert彈窗 =====
+        .alert("編輯字幕文字", isPresented: $showSubEditAlert) {
+            TextField("輸入字幕內容", text: $editingSubText)
+            Button("取消", role: .cancel) {}
+            Button("儲存") {
+                if let id = editingSubID, let idx = subtitles.firstIndex(where: { $0.id == id }) {
+                    let txt = editingSubText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !txt.isEmpty { subtitles[idx].text = txt; onCommitEditEnd() }
+                }
+            }
+        }
     }
     
     private func subtitleTrackRow(dur: Double) -> some View {
@@ -256,20 +273,13 @@ struct CapCutTimelineView: View {
                                         }
                                         showDragTimeTip = true
                                         showGuideLine = true
-                                        dragTipSec = dragInitialDouble!
-                                            + Double(v.translation.width) / Double(pxPerSec)
-                                        sub.startSec = max(
-                                            0,
-                                            min(sub.endSec - 0.4, dragTipSec)
-                                        )
-                                        guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                        let delta = Double(v.translation.width) / Double(pxPerSec)
+                                        sub.startSec = max(0, min(sub.endSec - 0.4, dragInitialDouble! + delta))
+                                        dragTipSec = sub.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
                                         onCommitEditLive()
                                     }
                                     .onEnded { _ in
-                                        dragInitialDouble = nil
-                                        showDragTimeTip = false
-                                        showGuideLine = false
-                                        onCommitEditEnd()
+                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                     }
                             )
                     }
@@ -284,6 +294,13 @@ struct CapCutTimelineView: View {
                             selectedSubID = sub.id
                             selectedAudioID = nil
                         }
+                        // ===== 變更點3：新增長按手勢喚字幕編輯 =====
+                        .onLongPressGesture {
+                            selectedSubID = sub.id
+                            editingSubID = sub.id
+                            editingSubText = sub.text
+                            showSubEditAlert = true
+                        }
                         .gesture(
                             DragGesture(minimumDistance: 0)
                                 .onChanged { v in
@@ -294,21 +311,14 @@ struct CapCutTimelineView: View {
                                     showGuideLine = true
                                     let span = sub.endSec - sub.startSec
                                     let delta = Double(v.translation.width) / Double(pxPerSec)
-                                    let newS = max(
-                                        0,
-                                        min(dur - span, dragInitialDouble! + delta)
-                                    )
+                                    let newS = max(0, min(dur - span, dragInitialDouble! + delta))
                                     sub.startSec = newS
                                     sub.endSec = newS + span
-                                    dragTipSec = newS
-                                    guideLineX = CGFloat(newS) * pxPerSec
+                                    dragTipSec = newS; guideLineX = CGFloat(newS) * pxPerSec
                                     onCommitEditLive()
                                 }
                                 .onEnded { _ in
-                                    dragInitialDouble = nil
-                                    showDragTimeTip = false
-                                    showGuideLine = false
-                                    onCommitEditEnd()
+                                    dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                 }
                         )
                     if isSel {
@@ -323,20 +333,13 @@ struct CapCutTimelineView: View {
                                         }
                                         showDragTimeTip = true
                                         showGuideLine = true
-                                        dragTipSec = dragInitialDouble!
-                                            + Double(v.translation.width) / Double(pxPerSec)
-                                        sub.endSec = max(
-                                            sub.startSec + 0.4,
-                                            min(dur, dragTipSec)
-                                        )
-                                        guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                        let delta = Double(v.translation.width) / Double(pxPerSec)
+                                        sub.endSec = max(sub.startSec + 0.4, min(dur, dragInitialDouble! + delta))
+                                        dragTipSec = sub.endSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
                                         onCommitEditLive()
                                     }
                                     .onEnded { _ in
-                                        dragInitialDouble = nil
-                                        showDragTimeTip = false
-                                        showGuideLine = false
-                                        onCommitEditEnd()
+                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                     }
                             )
                     }
@@ -376,24 +379,14 @@ struct CapCutTimelineView: View {
                                         showDragTimeTip = true
                                         showGuideLine = true
                                         let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        let newStart = max(
-                                            0,
-                                            min(
-                                                aud.startSec + aud.durationSec - 0.5,
-                                                dragInitialDouble! + delta
-                                            )
-                                        )
+                                        let newStart = max(0, min(aud.startSec + aud.durationSec - 0.5, dragInitialDouble! + delta))
                                         aud.durationSec -= newStart - aud.startSec
                                         aud.startSec = newStart
-                                        dragTipSec = newStart
-                                        guideLineX = CGFloat(newStart) * pxPerSec
+                                        dragTipSec = aud.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
                                         onCommitEditLive()
                                     }
                                     .onEnded { _ in
-                                        dragInitialDouble = nil
-                                        showDragTimeTip = false
-                                        showGuideLine = false
-                                        onCommitEditEnd()
+                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                     }
                             )
                     }
@@ -417,19 +410,12 @@ struct CapCutTimelineView: View {
                                     showDragTimeTip = true
                                     showGuideLine = true
                                     let delta = Double(v.translation.width) / Double(pxPerSec)
-                                    aud.startSec = max(
-                                        0,
-                                        min(dur - 0.5, dragInitialDouble! + delta)
-                                    )
-                                    dragTipSec = aud.startSec
-                                    guideLineX = CGFloat(aud.startSec) * pxPerSec
+                                    aud.startSec = max(0, min(dur - 0.5, dragInitialDouble! + delta))
+                                    dragTipSec = aud.startSec; guideLineX = CGFloat(aud.startSec) * pxPerSec
                                     onCommitEditLive()
                                 }
                                 .onEnded { _ in
-                                    dragInitialDouble = nil
-                                    showDragTimeTip = false
-                                    showGuideLine = false
-                                    onCommitEditEnd()
+                                    dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                 }
                         )
                     if isSel {
@@ -445,22 +431,12 @@ struct CapCutTimelineView: View {
                                         showDragTimeTip = true
                                         showGuideLine = true
                                         let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        aud.durationSec = max(
-                                            0.5,
-                                            min(
-                                                dur - aud.startSec,
-                                                dragInitialDouble! + delta
-                                            )
-                                        )
-                                        dragTipSec = aud.startSec + aud.durationSec
-                                        guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                        aud.durationSec = max(0.5, min(dur - aud.startSec, dragInitialDouble! + delta))
+                                        dragTipSec = aud.startSec + aud.durationSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
                                         onCommitEditLive()
                                     }
                                     .onEnded { _ in
-                                        dragInitialDouble = nil
-                                        showDragTimeTip = false
-                                        showGuideLine = false
-                                        onCommitEditEnd()
+                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
                                     }
                             )
                     }
