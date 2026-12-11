@@ -53,15 +53,19 @@ workflows:
 
       - name: Build Unsigned App
         script: |
+          set -o pipefail
           xcodebuild -project MyPhotoCompressor.xcodeproj \
             -scheme MyPhotoCompressor \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            -IDEBuildingContinueAfterErrors=YES \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" | tee build.log || {
+              echo "=== 真正的錯誤原因 ==="
+              grep -i "error:" build.log | head -n 30
+              exit 1
+            }
 
       - name: Package IPA & ZIP
         script: |
