@@ -37,6 +37,23 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      - name: Build Hanzi Stroke Data (Scheme A)
+        run: |
+          mkdir -p Resources
+          curl -sL https://githubusercontent.com -o /tmp/graphics.txt
+          python3 -c '
+          import json
+          out = {}
+          with open("/tmp/graphics.txt", "r", encoding="utf-8") as f:
+              for line in f:
+                  obj = json.loads(line)
+                  ch = obj.get("character", "")
+                  if len(ch) == 1 and 0x4E00 <= ord(ch) <= 0x9FFF:
+                      out[ch] = obj.get("strokes", [])
+          with open("Resources/hanzi_strokes.json", "w", encoding="utf-8") as w:
+              json.dump(out, w, ensure_ascii=False, separators=(",", ":"))
+          '
+
       - name: Generate Xcode Project
         run: xcodegen generate
 
