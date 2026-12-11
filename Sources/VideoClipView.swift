@@ -1089,3 +1089,164 @@ struct VideoClipSheet: View {
                 let track = AudioTrackItem(
                     name: u.lastPathComponent,
                     url: saved.url,
+                    sandboxFileName: saved.fileName,
+                    startSec: currentTime,
+                    durationSec: min(d, max(1.0, totalDuration - currentTime))
+                )
+                audioTracks.append(track)
+                selectedAudioID = track.id
+                showToastMessage("🎵 已匯入音訊：\(u.lastPathComponent)")
+                debounceTriggerAutoSave()
+                scheduleRebuildFull()
+            }
+        }
+    }
+
+    private func copyCurrentSegment() {
+        guard segments.indices.contains(selectedSegIdx) else { return }
+        copiedSegment = segments[selectedSegIdx]
+        showToastMessage("已複製片段")
+    }
+
+    private func pasteSegment() {
+        guard var copy = copiedSegment else { return }
+        recordHistory()
+        copy.id = UUID()
+        let insertIdx = min(segments.count, selectedSegIdx + 1)
+        segments.insert(copy, at: insertIdx)
+        selectedSegIdx = insertIdx
+        showToastMessage("已貼上片段")
+        debounceTriggerAutoSave()
+        scheduleRebuildFull()
+    }
+
+    private func togglePlay() {
+        if isPlaying {
+            player.pause()
+            isPlaying = false
+        } else {
+            if currentTime >= totalDuration - 0.05 {
+                scrubTo(0)
+            }
+            player.play()
+            isPlaying = true
+        }
+    }
+
+    private func scrubTo(_ sec: Double) {
+        let clamped = max(0, min(totalDuration, sec))
+        currentTime = clamped
+        isSeeking = true
+        let cm = CMTime(seconds: clamped, preferredTimescale: 600)
+        player.seek(to: cm, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+            Task { @MainActor in
+                isSeeking = false
+            }
+        }
+    }
+
+    private func startTimeObserver() {
+        if let obs = timeObserver {
+            player.removeTimeObserver(obs)
+            timeObserver = nil
+        }
+        let interval = CMTime(seconds: 0.05, preferredTimescale: 600)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
+            guard !isSeeking, isPlaying else { return }
+            let sec = CMTimeGetSeconds(time)
+            if sec.isFinite {
+                currentTime = min(totalDuration, max(0, sec))
+                if currentTime >= totalDuration - 0.05 {
+                    player.pause()
+                    isPlaying = false
+                }
+            }
+        }
+    }
+
+    private func cleanupAll() {
+        player.pause()
+        isPlaying = false
+        if let obs = timeObserver {
+            player.removeTimeObserver(obs)
+            timeObserver = nil
+        }
+        rebuildTask?.cancel()
+        liveThrottleTask?.cancel()
+        draftSaveTask?.cancel()
+    }
+
+    private func exportFinalVideo() {
+        guard !isExporting, !segments.isEmpty else { return }
+        isExporting = true
+        statusMsg = "正在合成高畫質影片…"
+        player.pause()
+        isPlaying = false
+
+        Task {
+            do {
+                let built = try await CapCutProjectEngine.buildComposition(
+                    segments: segments,
+                    muteOriginal: muteOriginal,
+                    originalVol: originalVol,
+                    audioTracks: audioTracks
+                )
+                let vComp = try await CapCutProjectEngine.buildUnifiedVideoComposition(
+                    for: built.0,
+                    windows: built.2,
+                    ratio: ratio,
+                    blurBg: blurBg,
+                    subtitles: subtitles,
+                    mosaics: mosaics,
+                    splitCompareX: splitFilterRatio,
+                    isPreview: false
+                )
+
+                let outURL = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("Export_\(Int(Date().timeIntervalSince1970)).mp4")
+                try? FileManager.default.removeItem(at: outURL)
+
+                guard let exporter = AVAssetExportSession(asset: built.0, presetName: AVAssetExportPresetHighestQuality) else {
+                    throw NSError(domain: "VideoExport", code: -1, userInfo: [NSLocalizedDescriptionKey: "無法建立影片匯出器"])
+                }
+                exporter.outputURL = outURL
+                exporter.outputFileType = .mp4
+                exporter.videoComposition = vComp
+                exporter.audioMix = built.1
+                exporter.shouldOptimizeForNetworkUse = true
+
+                await exporter.export()
+
+                if exporter.status == .completed {
+                    var localId: String?
+                    try await PHPhotoLibrary.shared().performChanges {
+                        let req = PHAssetCreationRequest.forAsset()
+                        req.addResource(with: .video, fileURL: outURL, options: nil)
+                        if let origDate = segments.first?.creationDate {
+                            req.creationDate = origDate
+                        }
+                        localId = req.placeholderForCreatedAsset?.localIdentifier
+                    }
+                    try? FileManager.default.removeItem(at: outURL)
+                    try? ClipDraftIO.clearAutoDraft()
+
+                    await MainActor.run {
+                        isExporting = false
+                        statusMsg = ""
+                        exportedAssetLocalId = localId
+                        showCompressPrompt = true
+                        showToastMessage("✅ 影片已成功儲存至相簿！")
+                    }
+                } else {
+                    throw exporter.error ?? NSError(domain: "VideoExport", code: -2, userInfo: [NSLocalizedDescriptionKey: "匯出失敗"])
+                }
+            } catch {
+                await MainActor.run {
+                    isExporting = false
+                    statusMsg = "❌ 匯出錯誤：\(error.localizedDescription)"
+                    showToastMessage("❌ \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+}
