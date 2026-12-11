@@ -1,3 +1,63 @@
+import Foundation
+import Photos
+import AVFoundation
+import ImageIO
+import UniformTypeIdentifiers
+
+enum CompressionEngine {
+    static func processPhoto(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> Int64? {
+        guard !Task.isCancelled,
+              let (imageData, originalSize) = await fetchFullImageData(for: asset),
+              !Task.isCancelled,
+              let compressedData = compressImageData(imageData, originalExt: originalExt, format: format, quality: quality, scale: scale),
+              !Task.isCancelled else { return nil }
+        let success = await saveMedia(data: compressedData, fileURL: nil, isVideo: false, creationDate: asset.creationDate, location: asset.location)
+        return success ? max(0, Int64(originalSize) - Int64(compressedData.count)) : nil
+    }
+
+    static func previewPhotoCompress(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> (Data, Data)? {
+        guard let (origData, _) = await fetchFullImageData(for: asset),
+              let compData = compressImageData(origData, originalExt: originalExt, format: format, quality: quality, scale: scale) else { return nil }
+        return (origData, compData)
+    }
+
+    static func processVideo(asset: PHAsset, originalSize: Int64, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> Int64? {
+        guard let (compressedURL, newSize) = await compressVideoFile(asset: asset, resolution: resolution, codec: codec, targetMbps: targetMbps) else { return nil }
+        let success = await saveMedia(data: nil, fileURL: compressedURL, isVideo: true, creationDate: asset.creationDate, location: asset.location)
+        try? FileManager.default.removeItem(at: compressedURL)
+        return success ? max(0, originalSize - newSize) : nil
+    }
+
+    private static func fetchFullImageData(for asset: PHAsset) async -> (Data, Int)? {
+        await withCheckedContinuation { cont in
+            let opts = PHImageRequestOptions(); opts.version = .current; opts.isNetworkAccessAllowed = true; opts.deliveryMode = .highQualityFormat
+            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: opts) { data, _, _, _ in
+                cont.resume(returning: data != nil ? (data!, data!.count) : nil)
+            }
+        }
+    }
+
+    private static func compressImageData(_ data: Data, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let meta = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any] else { return nil }
+
+        let cgImage: CGImage?
+        if scale < 1.0, let w = meta[kCGImagePropertyPixelWidth] as? CGFloat, let h = meta[kCGImagePropertyPixelHeight] as? CGFloat {
+            let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: Int(max(w, h) * scale), kCGImageSourceCreateThumbnailWithTransform: true]
+            cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary)
+        } else {
+            cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        guard let finalImg = cgImage else { return nil }
+
+        let targetUTType: UTType = format == .jpeg ? .jpeg : (format == .heif ? .heic : (["HEIC", "HEIF"].contains(originalExt.uppercased()) ? .heic : (originalExt.uppercased() == "PNG" ? .png : .jpeg)))
+        let outData = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(outData, targetUTType.identifier as CFString, 1, nil) else { return nil }
+        var props = meta; props[kCGImageDestinationLossyCompressionQuality] = quality
+        CGImageDestinationAddImage(dest, finalImg, props as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? (outData as Data) : nil
+    }
+
     private static func compressVideoFile(asset: PHAsset, resolution: VideoResolutionOption, codec: VideoCodecOption, targetMbps: Double) async -> (URL, Int64)? {
         guard !Task.isCancelled else { return nil }
 
@@ -43,12 +103,13 @@
         }
     }
 
-    static func processPhoto(asset: PHAsset, originalExt: String, format: PhotoOutputFormat, quality: Double, scale: Double) async -> Int64? {
-        guard !Task.isCancelled,
-              let (imageData, originalSize) = await fetchFullImageData(for: asset),
-              !Task.isCancelled,
-              let compressedData = compressImageData(imageData, originalExt: originalExt, format: format, quality: quality, scale: scale),
-              !Task.isCancelled else { return nil }
-        let success = await saveMedia(data: compressedData, fileURL: nil, isVideo: false, creationDate: asset.creationDate, location: asset.location)
-        return success ? max(0, Int64(originalSize) - Int64(compressedData.count)) : nil
+    private static func saveMedia(data: Data?, fileURL: URL?, isVideo: Bool, creationDate: Date?, location: CLLocation?) async -> Bool {
+        (try? await PHPhotoLibrary.shared().performChanges {
+            let req = PHAssetCreationRequest.forAsset()
+            if isVideo, let url = fileURL { req.addResource(with: .video, fileURL: url, options: nil) }
+            else if let d = data { req.addResource(with: .photo, data: d, options: nil) }
+            if let d = creationDate { req.creationDate = d }
+            if let l = location { req.location = l }
+        }) != nil
     }
+}
