@@ -123,16 +123,20 @@ struct CangjieSheet: View {
 
                     VStack(spacing: 14) {
                         // 大字分色預覽（點擊切換上下 / 左右分色方向）
-                        Text(entry.char)
-                            .font(.system(size: 88, weight: .bold))
-                            .foregroundStyle(sharpCodeGradient(count: codes.count, palette: palette, horizontal: splitHorizontal))
-                            .shadow(color: .black.opacity(0.15), radius: 2, y: 2)
-                            .onTapGesture {
-                                withAnimation(.spring(response: 0.3)) { splitHorizontal.toggle() }
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            }
+                        let hasVector = HanziStrokeStore.shared.strokes(for: entry.char) != nil
+                        ColoredHanziView(
+                            char: entry.char,
+                            codeCount: codes.count,
+                            palette: palette,
+                            fallbackGradient: sharpCodeGradient(count: codes.count, palette: palette, horizontal: splitHorizontal)
+                        )
+                        .onTapGesture {
+                            guard !hasVector else { return }
+                            withAnimation(.spring(response: 0.3)) { splitHorizontal.toggle() }
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
 
-                        Text(splitHorizontal ? "↔ 左右分色模式（點擊大字切換）" : "↕ 上下分色模式（點擊大字切換）")
+                        Text(hasVector ? "✨ 逐筆向量智能分色（對應下方 1–\(codes.count) 碼）" : (splitHorizontal ? "↔ 左右分色模式（點擊大字切換）" : "↕ 上下分色模式（點擊大字切換）"))
                             .font(.caption2)
                             .foregroundColor(.secondary)
 
