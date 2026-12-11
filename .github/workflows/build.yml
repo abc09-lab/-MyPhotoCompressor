@@ -40,12 +40,14 @@ jobs:
       - name: Build Hanzi Stroke Data (Scheme A)
         run: |
           mkdir -p Resources
-          curl -sL https://githubusercontent.com -o /tmp/graphics.txt
+          REPO="skishore/makemeahanzi"
+          git clone --depth=1 "https://github.com/{REPO}.git" /tmp/hanzi
           python3 -c '
           import json
           out = {}
-          with open("/tmp/graphics.txt", "r", encoding="utf-8") as f:
+          with open("/tmp/hanzi/graphics.txt", "r", encoding="utf-8") as f:
               for line in f:
+                  if not line.strip(): continue
                   obj = json.loads(line)
                   ch = obj.get("character", "")
                   if len(ch) == 1 and 0x4E00 <= ord(ch) <= 0x9FFF:
