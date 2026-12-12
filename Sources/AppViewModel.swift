@@ -47,8 +47,15 @@ class AppViewModel: ObservableObject {
                 let resFactor: Double = {
                     switch videoRes {
                     case .original: return 0.72
+                    case .p4320: return 0.65
+                    case .p2160: return 0.58
+                    case .p1440: return 0.52
                     case .p1080: return 0.45
                     case .p720: return 0.26
+                    case .p480: return 0.18
+                    case .p360: return 0.12
+                    case .p240: return 0.08
+                    case .p144: return 0.05
                     }
                 }()
                 let codecFactor: Double = (videoCodec == .hevc) ? 0.82 : 1.0
