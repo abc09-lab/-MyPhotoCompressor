@@ -29,6 +29,7 @@ struct ContentView: View {
 
     private var t: L10n { L10n(lang: appLang) }
     private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var auroraSecondary: Color { AppThemeTokens.auroraSecondary(for: scheme) }
     private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
     private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
 
@@ -134,128 +135,26 @@ struct ContentView: View {
         showPickerSheet = true
     }
 
+    private func shortFormatTitle(_ fmt: PhotoOutputFormat) -> String {
+        switch fmt {
+        case .original: return appLang == .en ? "Original" : "保持原格式"
+        case .jpeg: return "JPEG"
+        case .heic: return "HEIF / HEIC"
+        }
+    }
+
     private var compressTabView: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(vm.selectedIDs.isEmpty ? t.openBrowser : t.selectedCount(vm.selectedIDs.count))
-                                    .font(.title3.bold())
-                                Text(vm.selectedIDs.isEmpty ? (appLang == .en ? "Tap to scan & batch select" : "點擊前往相簿篩選大檔案") : "\(t.selectedSizeLabel) \(ByteCountFormatter.string(fromByteCount: vm.selectedTotalSize, countStyle: .file))")
-                                    .font(.subheadline)
-                                    .foregroundColor(vm.selectedIDs.isEmpty ? .secondary : brandAccent)
-                            }
-                            Spacer()
-                            Button(action: openBrowser) {
-                                Image(systemName: "plus.circle.fill")
-                                    .font(.title)
-                                    .foregroundColor(brandAccent)
-                                    .frame(minWidth: 44, minHeight: 44)
-                            }
-                            .buttonStyle(LiquidSpringButtonStyle())
-                            .accessibilityLabel(t.openBrowser)
-                        }
-                        if !vm.selectedIDs.isEmpty {
-                            HStack(spacing: 8) {
-                                Text(vm.selectedFormatBadge)
-                                    .font(.caption.bold())
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(brandAccent.opacity(0.14))
-                                    .foregroundColor(brandAccent)
-                                    .cornerRadius(6)
-                                if vm.selectedItemsList.contains(where: { !$0.isVideo }) {
-                                    Button { showCompareSheet = true } label: {
-                                        Label(appLang == .en ? "Compare" : "畫質對比", systemImage: "rectangle.split.2x1")
-                                            .font(.caption.bold())
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(Color.secondary.opacity(0.14))
-                                            .foregroundColor(.primary)
-                                            .cornerRadius(6)
-                                    }
-                                    .buttonStyle(LiquidSpringButtonStyle())
-                                }
-                                Spacer()
-                                Button(t.clearSelection, role: .destructive) { vm.selectedIDs.removeAll() }
-                                    .font(.caption.bold())
-                                    .foregroundColor(signalDestructive)
-                            }
-                        }
-                    }
-                    .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: true)
-
-                    Button {
-                        if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
-                        showAICleaner = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "sparkles")
-                                .font(.title3)
-                                .foregroundColor(brandAccent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(appLang == .en ? "AI Smart Burst & Duplicate Cleaner" : "AI 智能篩選相似連拍相")
-                                    .font(.subheadline.bold())
-                                    .foregroundColor(.primary)
-                                Text(appLang == .en ? "Auto-pick best portrait & clear duplicates" : "自動挑出最佳人像，一鍵清理重複連拍")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .liquidGlassCard(cornerRadius: 18, interactive: true)
-                    }
-                    .buttonStyle(LiquidSpringButtonStyle())
-
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            presetChip(appLang == .en ? "Light (85%)" : "無感微壓", icon: "sparkles") {
-                                photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0
-                            }
-                            presetChip(appLang == .en ? "Social Share" : "社交傳送", icon: "paperplane") {
-                                photoQuality = 0.70; photoScale = 0.8; videoResolution = .p1080; targetMbps = 8
-                            }
-                            presetChip(appLang == .en ? "Max Save" : "極限清位", icon: "bolt") {
-                                photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true
-                            }
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(t.sec2Title).font(.headline)
-                        Picker(t.outputFormat, selection: $photoFormat) { ForEach(PhotoOutputFormat.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-                        VStack(alignment: .leading, spacing: 4) { Text(t.photoQuality(Int(photoQuality * 100))).font(.subheadline); Slider(value: $photoQuality, in: 0.3...0.95, step: 0.05) }
-                        VStack(alignment: .leading, spacing: 4) { Text(t.photoScale(Int(photoScale * 100))).font(.subheadline); Slider(value: $photoScale, in: 0.5...1.0, step: 0.1) }
-                        Toggle(appLang == .en ? "Live to Static (\(vm.selectedLivePhotoCount))" : "原況相片轉靜態（已選 \(vm.selectedLivePhotoCount) 張）", isOn: $convertLiveToStatic).font(.subheadline)
-                        Divider()
-                        Text(t.sec3Title).font(.headline)
-                        HStack {
-                            Picker(t.maxRes, selection: $videoResolution) { ForEach(VideoResolutionOption.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                            Spacer()
-                            Picker(t.videoCodec, selection: $videoCodec) { ForEach(VideoCodecOption.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(targetMbps == 0 ? (appLang == .en ? "Bitrate: Auto" : "目標碼率：自動最佳化") : "目標碼率上限：\(Int(targetMbps)) Mbps").font(.subheadline)
-                            Slider(value: $targetMbps, in: 0...30, step: 2)
-                            Text(appLang == .en ? "Note: iOS export bitrate is a target estimate." : "註：iOS 系統匯出碼率為參考上限，實際大小視畫面複雜度而定")
-                                .font(.caption2).foregroundColor(.secondary)
-                        }
-                        Divider()
-                        Picker(appLang == .en ? "Original Action" : "原檔處理", selection: $origActionMode) { ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                    }
-                    .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: false)
+                    selectionHeroCard
+                    aiCleanerEntryCard
+                    presetChipsRow
+                    compressionSettingsCard
                 }
                 .padding(.horizontal)
-                .padding(.bottom, 110)
+                .padding(.top, 4)
+                .padding(.bottom, 130)
             }
             .allowsHitTesting(!vm.isProcessing)
             .liquidAmbientBackground()
@@ -276,13 +175,181 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) { bottomActionBar }
         }
     }
+
+    private var selectionHeroCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(vm.selectedIDs.isEmpty ? t.openBrowser : t.selectedCount(vm.selectedIDs.count))
+                        .font(.title3.bold())
+                    Text(vm.selectedIDs.isEmpty
+                         ? (appLang == .en ? "Tap to scan & batch select large files" : "點擊前往相簿篩選大檔案")
+                         : "\(t.selectedSizeLabel) \(ByteCountFormatter.string(fromByteCount: vm.selectedTotalSize, countStyle: .file))")
+                        .font(.subheadline)
+                        .foregroundStyle(vm.selectedIDs.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(brandAccent))
+                }
+                Spacer()
+                Button(action: openBrowser) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.system(size: 32))
+                        .foregroundStyle(brandAccent)
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(LiquidSpringButtonStyle())
+                .accessibilityLabel(t.openBrowser)
+            }
+            if !vm.selectedIDs.isEmpty {
+                HStack(spacing: 8) {
+                    Text(vm.selectedFormatBadge)
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(brandAccent.opacity(0.15))
+                        .foregroundStyle(brandAccent)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    if vm.selectedItemsList.contains(where: { !$0.isVideo }) {
+                        Button { showCompareSheet = true } label: {
+                            Label(appLang == .en ? "Compare" : "畫質對比", systemImage: "rectangle.split.2x1")
+                                .font(.caption.bold())
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Color.secondary.opacity(0.15))
+                                .foregroundStyle(.primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(LiquidSpringButtonStyle())
+                    }
+                    Spacer()
+                    Button(t.clearSelection, role: .destructive) { vm.selectedIDs.removeAll() }
+                        .font(.caption.bold())
+                        .foregroundStyle(signalDestructive)
+                        .frame(minHeight: 32)
+                }
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 20, interactive: true)
+    }
+
+    private var aiCleanerEntryCard: some View {
+        Button {
+            if vm.allItems.isEmpty && !vm.isLoadingLibrary { vm.loadPhotoLibrary() }
+            showAICleaner = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles")
+                    .font(.title3)
+                    .foregroundStyle(auroraSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(auroraSecondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(appLang == .en ? "AI Smart Burst & Duplicate Cleaner" : "AI 智能篩選相似連拍相")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(.primary)
+                    Text(appLang == .en ? "Auto-pick best portrait & clear duplicates" : "自動挑出最佳人像，一鍵清理重複連拍")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .liquidGlassCard(cornerRadius: 18, interactive: true)
+        }
+        .buttonStyle(LiquidSpringButtonStyle())
+    }
+
+    private var presetChipsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                presetChip(appLang == .en ? "Light (85%)" : "無感微壓", icon: "sparkles") {
+                    photoQuality = 0.85; photoScale = 1.0; videoResolution = .p1080; targetMbps = 0
+                }
+                presetChip(appLang == .en ? "Social Share" : "社交傳送", icon: "paperplane") {
+                    photoQuality = 0.70; photoScale = 0.8; videoResolution = .p1080; targetMbps = 8
+                }
+                presetChip(appLang == .en ? "Max Save" : "極限清位", icon: "bolt") {
+                    photoQuality = 0.55; photoScale = 0.7; videoResolution = .p720; targetMbps = 4; convertLiveToStatic = true
+                }
+            }
+        }
+    }
+
+    private var compressionSettingsCard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t.sec2Title).font(.headline)
+                Picker(t.outputFormat, selection: $photoFormat) {
+                    ForEach(PhotoOutputFormat.allCases, id: \.self) { Text(shortFormatTitle($0)).tag($0) }
+                }
+                .pickerStyle(.segmented)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t.photoQuality(Int(photoQuality * 100))).font(.subheadline).monospacedDigit()
+                    Slider(value: $photoQuality, in: 0.3...0.95, step: 0.05).tint(brandAccent)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(t.photoScale(Int(photoScale * 100))).font(.subheadline).monospacedDigit()
+                    Slider(value: $photoScale, in: 0.5...1.0, step: 0.1).tint(brandAccent)
+                }
+                Toggle(appLang == .en ? "Live to Static (\(vm.selectedLivePhotoCount))" : "原況相片轉靜態（已選 \(vm.selectedLivePhotoCount) 張）", isOn: $convertLiveToStatic)
+                    .font(.subheadline).tint(brandAccent)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                Text(t.sec3Title).font(.headline)
+                HStack {
+                    Text(t.maxRes).font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker(t.maxRes, selection: $videoResolution) {
+                        ForEach(VideoResolutionOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .tint(brandAccent)
+                }
+                HStack {
+                    Text(t.videoCodec).font(.subheadline).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker(t.videoCodec, selection: $videoCodec) {
+                        ForEach(VideoCodecOption.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .tint(brandAccent)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(targetMbps == 0 ? (appLang == .en ? "Bitrate: Auto" : "目標碼率：自動最佳化") : "目標碼率上限：\(Int(targetMbps)) Mbps")
+                        .font(.subheadline).monospacedDigit()
+                    Slider(value: $targetMbps, in: 0...30, step: 2).tint(brandAccent)
+                    Text(appLang == .en ? "Note: iOS export bitrate is a target estimate." : "註：iOS 系統匯出碼率為參考上限，實際大小視畫面複雜度而定")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text(appLang == .en ? "Original Action" : "原檔處理").font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Picker(appLang == .en ? "Original Action" : "原檔處理", selection: $origActionMode) {
+                    ForEach(OriginalActionMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .tint(brandAccent)
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 20, interactive: false)
+    }
+
     private func presetChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.caption.bold())
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .foregroundColor(.primary)
+                .padding(.vertical, 9)
+                .foregroundStyle(.primary)
                 .liquidGlassCapsule(interactive: true)
         }
         .buttonStyle(LiquidSpringButtonStyle())
@@ -296,25 +363,18 @@ struct ContentView: View {
         VStack(spacing: 6) {
             if !vm.progressText.isEmpty || vm.savedBytes > 0 || vm.isProcessing {
                 HStack(spacing: 8) {
-                    Text(vm.progressText).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                    Text(vm.progressText).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     Spacer()
                     if vm.isProcessing {
-                        Button {
-                            vm.cancelBatchProcessing()
-                        } label: {
+                        Button { vm.cancelBatchProcessing() } label: {
                             Label(appLang == .en ? "Stop" : "停止", systemImage: "stop.circle.fill")
-                                .font(.caption2.bold())
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(signalDestructive.opacity(0.16))
-                                .foregroundColor(signalDestructive)
-                                .clipShape(Capsule())
+                                .font(.caption2.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(signalDestructive.opacity(0.16)).foregroundStyle(signalDestructive).clipShape(Capsule())
                         }
                         .buttonStyle(LiquidSpringButtonStyle())
                     } else if vm.savedBytes > 0 {
                         Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file)))
-                            .font(.caption2.bold())
-                            .foregroundColor(signalSuccess)
+                            .font(.caption2.bold()).foregroundStyle(signalSuccess).monospacedDigit()
                     }
                 }
             }
@@ -324,26 +384,26 @@ struct ContentView: View {
                     title: appLang == .en ? "Slide to Compress & Delete" : "向右滑動壓縮並刪除原片",
                     icon: "trash.fill",
                     accentColor: signalDestructive
-                ) {
-                    runCompression()
-                }
+                ) { runCompression() }
             } else {
                 Button(action: runCompression) {
                     HStack {
                         if vm.isProcessing { ProgressView().tint(.white).padding(.trailing, 6) }
-                        Text(vm.isProcessing ? t.processingBtn : t.startBtn(vm.selectedIDs.count)).font(.headline)
+                        Text(vm.isProcessing ? t.processingBtn : t.startBtn(vm.selectedIDs.count))
+                            .font(.headline).monospacedDigit()
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(vm.selectedIDs.isEmpty ? Color.gray.opacity(0.4) : brandAccent)
-                    .foregroundColor(.white).cornerRadius(14)
+                    .background(vm.selectedIDs.isEmpty ? Color.secondary.opacity(0.28) : brandAccent)
+                    .foregroundStyle(vm.selectedIDs.isEmpty ? Color.secondary : Color.white)
+                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 }
                 .buttonStyle(LiquidSpringButtonStyle())
                 .disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .liquidGlassCard(cornerRadius: 22, interactive: true)
-        .padding(.horizontal, 12).padding(.bottom, 4)
+        .liquidFloatingDock(cornerRadius: 24)
+        .padding(.horizontal, 12).padding(.bottom, 6)
     }
 
     private func runCompression() {

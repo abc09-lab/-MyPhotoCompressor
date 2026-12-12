@@ -16,6 +16,7 @@ struct ArchiveCenterView: View {
     @State private var shareURL: URL?
 
     private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
+    private var auroraSecondary: Color { AppThemeTokens.auroraSecondary(for: scheme) }
     private var signalSuccess: Color { AppThemeTokens.signalSuccess(for: scheme) }
     private var signalDestructive: Color { AppThemeTokens.signalDestructive(for: scheme) }
 
@@ -23,87 +24,29 @@ struct ArchiveCenterView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(isEN ? "1. Extract Archive to Files App" : "1. 匯入並解壓縮檔案（自動存至檔案 App）")
-                            .font(.headline)
-                        Button {
-                            showFileImporter = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "doc.zipper").font(.title3)
-                                Text(isEN ? "Select Archive (.zip / .7z / .tar / .gz)" : "從「檔案」App 揀選壓縮包解壓")
-                                    .font(.subheadline.bold())
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.caption)
-                            }
-                            .padding()
-                            .frame(maxWidth: .infinity)
-                            .background(brandAccent.opacity(0.14))
-                            .foregroundColor(brandAccent)
-                            .cornerRadius(14)
-                        }
-                        .buttonStyle(LiquidSpringButtonStyle())
-                        .disabled(isWorking)
-
-                        statusFeedbackView
-                    }
-                    .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: false)
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(isEN ? "2. Pack Selected Photos/Videos to ZIP" : "2. 將已選相片/影片無損打包成 ZIP")
-                            .font(.headline)
-                        TextField(isEN ? "ZIP Filename" : "輸入 ZIP 檔案名稱", text: $zipFileName)
-                            .textFieldStyle(.roundedBorder)
-                        Button {
-                            packSelected()
-                        } label: {
-                            HStack {
-                                Image(systemName: "archivebox.fill")
-                                Text(isEN ? "Pack \(selectedItems.count) Items to ZIP" : "打包已選 \(selectedItems.count) 個項目成 ZIP")
-                                    .font(.subheadline.bold())
-                                if isWorking { Spacer(); ProgressView().tint(.white) }
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(selectedItems.isEmpty ? Color.gray.opacity(0.4) : brandAccent)
-                            .foregroundColor(.white)
-                            .cornerRadius(14)
-                        }
-                        .buttonStyle(LiquidSpringButtonStyle())
-                        .disabled(selectedItems.isEmpty || isWorking)
-
-                        if let url = shareURL {
-                            ShareLink(item: url) {
-                                HStack {
-                                    Image(systemName: "square.and.arrow.up")
-                                    Text(isEN ? "Share / AirDrop ZIP" : "立即分享 / AirDrop 該 ZIP 檔")
-                                        .font(.subheadline.bold())
-                                }
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 12)
-                                .background(signalSuccess.opacity(0.15))
-                                .foregroundColor(signalSuccess)
-                                .cornerRadius(14)
-                            }
-                            .buttonStyle(LiquidSpringButtonStyle())
-                        }
-                    }
-                    .padding(16)
-                    .liquidGlassCard(cornerRadius: 20, interactive: false)
+                    extractSectionCard
+                    packSectionCard
                 }
                 .padding()
+                .padding(.bottom, 24)
             }
             .liquidAmbientBackground()
             .navigationTitle(isEN ? "Archive" : "解壓與打包")
             .toolbar {
                 if showDoneButton {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .confirmationAction) {
                         Button(isEN ? "Done" : "完成") { dismiss() }
-                            .foregroundColor(brandAccent)
+                            .bold()
+                            .tint(brandAccent)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                 }
             }
-            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.archive, .zip, .gzip, .bz2, .data], allowsMultipleSelection: false) { result in
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.archive, .zip, .gzip, .bz2, .data],
+                allowsMultipleSelection: false
+            ) { result in
                 if case .success(let urls) = result, let url = urls.first {
                     extractFile(url)
                 }
@@ -111,23 +54,120 @@ struct ArchiveCenterView: View {
         }
     }
 
+    private var extractSectionCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.up.bin.fill")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(brandAccent)
+                    .frame(width: 32, height: 32)
+                    .background(brandAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text(isEN ? "Extract Archive to Files" : "匯入並解壓縮檔案")
+                    .font(.headline)
+            }
+
+            Button { showFileImporter = true } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.zipper").font(.title3)
+                    Text(isEN ? "Select Archive from Files App" : "從「檔案」App 揀選壓縮包解壓")
+                        .font(.subheadline.bold())
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity)
+                .background(brandAccent.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .foregroundStyle(brandAccent)
+            }
+            .buttonStyle(LiquidSpringButtonStyle())
+            .disabled(isWorking)
+
+            statusFeedbackView
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 20, interactive: false)
+    }
+
+    private var packSectionCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "archivebox.fill")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(auroraSecondary)
+                    .frame(width: 32, height: 32)
+                    .background(auroraSecondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                Text(isEN ? "Pack Selected Media to ZIP" : "無損打包已選項目成 ZIP")
+                    .font(.headline)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "pencil.line")
+                    .foregroundStyle(.secondary)
+                TextField(isEN ? "ZIP Filename" : "輸入 ZIP 檔案名稱", text: $zipFileName)
+                    .font(.subheadline)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Text(".zip")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 11)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            Button(action: packSelected) {
+                HStack(spacing: 8) {
+                    Image(systemName: "archivebox.fill")
+                    Text(isEN ? "Pack \(selectedItems.count) Items to ZIP" : "打包已選 \(selectedItems.count) 個項目成 ZIP")
+                        .font(.subheadline.bold())
+                        .monospacedDigit()
+                    if isWorking { Spacer(); ProgressView().tint(.white) }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(selectedItems.isEmpty ? Color.secondary.opacity(0.26) : brandAccent)
+                .foregroundStyle(selectedItems.isEmpty ? Color.secondary : Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(LiquidSpringButtonStyle())
+            .disabled(selectedItems.isEmpty || isWorking)
+
+            if let url = shareURL {
+                ShareLink(item: url) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.arrow.up")
+                        Text(isEN ? "Share / AirDrop ZIP" : "立即分享 / AirDrop 該 ZIP 檔")
+                            .font(.subheadline.bold())
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background(signalSuccess.opacity(0.16), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(signalSuccess)
+                }
+                .buttonStyle(LiquidSpringButtonStyle())
+            }
+        }
+        .padding(16)
+        .liquidGlassCard(cornerRadius: 20, interactive: false)
+    }
+
     @ViewBuilder
     private var statusFeedbackView: some View {
         let defaultHint = isEN
-            ? "Supports .zip / .7z / .tar / .gz / .bz2 / .xz"
-            : "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz"
+            ? "Supports .zip / .7z / .tar / .gz / .bz2 / .xz · Auto-saved to Files App"
+            : "支援解壓 .zip / .7z / .tar / .gz / .bz2 / .xz（自動存至檔案 App）"
         if statusText.isEmpty {
             Text(defaultHint)
                 .font(.footnote)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
         } else if let ok = statusSuccess {
             Label(statusText, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.footnote.bold())
-                .foregroundColor(ok ? signalSuccess : signalDestructive)
+                .foregroundStyle(ok ? signalSuccess : signalDestructive)
         } else {
             Text(statusText)
                 .font(.footnote)
-                .foregroundColor(.secondary)
+                .foregroundStyle(.secondary)
         }
     }
 

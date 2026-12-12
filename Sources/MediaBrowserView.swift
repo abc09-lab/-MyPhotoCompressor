@@ -54,7 +54,7 @@ struct MediaBrowserSheet: View {
                     Spacer()
                     Text(showOnlySelected ? "尚未選取任何項目" : "找不到符合條件的相片或影片")
                         .font(.subheadline)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                     if showOnlySelected {
                         Button("返回全部相簿") {
                             withAnimation { showOnlySelected = false }
@@ -92,7 +92,7 @@ struct MediaBrowserSheet: View {
                                 }
                             }
                             .padding(4)
-                            .padding(.bottom, selectedIDs.isEmpty ? 8 : 74)
+                            .padding(.bottom, selectedIDs.isEmpty ? 12 : 84)
                         }
                         .scrollDisabled(isDragSelectMode && !showOnlySelected)
                         .background(
@@ -125,6 +125,8 @@ struct MediaBrowserSheet: View {
                     }
                 }
             }
+
+            .liquidAmbientBackground()
             .overlay(alignment: .bottom) {
                 if !selectedIDs.isEmpty {
                     bottomSelectionBar
@@ -149,7 +151,8 @@ struct MediaBrowserSheet: View {
                         dismiss()
                     }
                     .bold()
-                    .foregroundColor(brandAccent)
+                    .foregroundStyle(brandAccent)
+                    .monospacedDigit()
                 }
             }
             .confirmationDialog(
@@ -185,7 +188,7 @@ struct MediaBrowserSheet: View {
     }
 
     private var filterHeaderView: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             HStack {
                 Picker("類型", selection: $mediaTypeFilter) {
                     ForEach(MediaTypeFilter.allCases, id: \.self) {
@@ -196,8 +199,7 @@ struct MediaBrowserSheet: View {
 
                 Toggle(isOn: $isDragSelectMode) {
                     Label("滑動多選", systemImage: "hand.draw")
-                        .font(.caption)
-                        .bold()
+                        .font(.caption.bold())
                 }
                 .toggleStyle(.button)
                 .tint(brandAccent)
@@ -210,11 +212,7 @@ struct MediaBrowserSheet: View {
                             Button(sz.rawValue) { minSizeFilter = sz }
                         }
                     } label: {
-                        filterChipLabel(
-                            text: minSizeFilter.rawValue,
-                            icon: "internaldrive",
-                            isActive: minSizeFilter != .all
-                        )
+                        filterChipLabel(text: minSizeFilter.rawValue, icon: "internaldrive", isActive: minSizeFilter != .all)
                     }
 
                     Menu {
@@ -223,11 +221,7 @@ struct MediaBrowserSheet: View {
                             Button("\(alb.title) (\(alb.count))") { selectedAlbum = alb }
                         }
                     } label: {
-                        filterChipLabel(
-                            text: selectedAlbum?.title ?? "全部相簿",
-                            icon: "rectangle.stack",
-                            isActive: selectedAlbum != nil
-                        )
+                        filterChipLabel(text: selectedAlbum?.title ?? "全部相簿", icon: "rectangle.stack", isActive: selectedAlbum != nil)
                     }
 
                     Menu {
@@ -235,11 +229,7 @@ struct MediaBrowserSheet: View {
                             Button(cat.rawValue) { sourceFilter = cat }
                         }
                     } label: {
-                        filterChipLabel(
-                            text: sourceFilter.rawValue,
-                            icon: "camera.filters",
-                            isActive: sourceFilter != .all
-                        )
+                        filterChipLabel(text: sourceFilter.rawValue, icon: "camera.filters", isActive: sourceFilter != .all)
                     }
 
                     Menu {
@@ -247,11 +237,7 @@ struct MediaBrowserSheet: View {
                             Button(fmt) { formatFilter = fmt }
                         }
                     } label: {
-                        filterChipLabel(
-                            text: formatFilter,
-                            icon: "doc.text",
-                            isActive: formatFilter != "全部格式"
-                        )
+                        filterChipLabel(text: formatFilter, icon: "doc.text", isActive: formatFilter != "全部格式")
                     }
 
                     Menu {
@@ -275,21 +261,21 @@ struct MediaBrowserSheet: View {
             HStack {
                 Text("符合：\(filteredItems.count)（已選 \(selectedIDs.count)）")
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
                 Spacer()
                 Button("全選") {
                     filteredItems.forEach { selectedIDs.insert($0.id) }
                 }
-                .font(.caption)
-                .bold()
-                .foregroundColor(brandAccent)
+                .font(.caption.bold())
+                .foregroundStyle(brandAccent)
 
                 if !selectedIDs.isEmpty {
                     Button("清空") {
                         selectedIDs.removeAll()
                     }
                     .font(.caption)
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
                     .padding(.leading, 6)
                 }
             }
@@ -302,11 +288,17 @@ struct MediaBrowserSheet: View {
 
     private func filterChipLabel(text: String, icon: String, isActive: Bool) -> some View {
         Label(text, systemImage: icon)
-            .font(.caption)
-            .padding(6)
-            .background(isActive ? brandAccent.opacity(0.15) : Color(.systemGray5))
-            .foregroundColor(isActive ? brandAccent : .primary)
-            .cornerRadius(8)
+            .font(.caption.bold())
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(
+                isActive ? brandAccent.opacity(0.18) : Color.primary.opacity(0.06),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().stroke(isActive ? brandAccent.opacity(0.4) : Color.primary.opacity(0.08), lineWidth: 0.6)
+            )
+            .foregroundStyle(isActive ? brandAccent : .primary)
     }
 
     private var bottomSelectionBar: some View {
@@ -334,10 +326,11 @@ struct MediaBrowserSheet: View {
                     Image(systemName: showOnlySelected ? "square.grid.3x3" : "checkmark.circle.fill")
                     Text(showOnlySelected ? "返回全部相片" : "顯示已選項目 (\(selectedIDs.count))")
                         .font(.subheadline.bold())
+                        .monospacedDigit()
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 48)
-                .foregroundColor(showOnlySelected ? brandAccent : .primary)
+                .foregroundStyle(showOnlySelected ? brandAccent : .primary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidSpringButtonStyle())
@@ -350,7 +343,7 @@ struct MediaBrowserSheet: View {
             } label: {
                 Image(systemName: "trash")
                     .font(.headline)
-                    .foregroundColor(signalDestructive)
+                    .foregroundStyle(signalDestructive)
                     .frame(width: 48, height: 48)
                     .contentShape(Rectangle())
             }
@@ -358,7 +351,7 @@ struct MediaBrowserSheet: View {
             .accessibilityLabel("刪除已選項目")
         }
         .padding(.horizontal, 4)
-        .liquidGlassCapsule(interactive: true)
+        .liquidFloatingDock(cornerRadius: 26)
         .padding(.bottom, 8)
     }
 

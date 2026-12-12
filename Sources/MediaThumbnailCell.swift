@@ -29,33 +29,32 @@ struct MediaThumbnailCell: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .clipped()
                 } else {
-                    Color.gray.opacity(0.25)
+                    Color.secondary.opacity(0.18)
                 }
             }
             .aspectRatio(1, contentMode: .fit)
 
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))
                     .font(.caption2.bold())
+                    .monospacedDigit()
                     .minimumScaleFactor(0.8)
                     .lineLimit(1)
-                    .padding(.horizontal, 4)
+                    .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Color.black.opacity(0.75))
-                    .foregroundColor(item.isVideo ? .yellow : .white)
-                    .cornerRadius(4)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    .foregroundStyle(item.isVideo ? Color.yellow : Color.white)
 
                 Text(item.formatExtension)
                     .font(.caption2.weight(.semibold))
                     .minimumScaleFactor(0.75)
                     .lineLimit(1)
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1)
-                    .background(brandAccent.opacity(0.88))
-                    .foregroundColor(.white)
-                    .cornerRadius(3)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1.5)
+                    .background(brandAccent.opacity(0.9), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .foregroundStyle(.white)
             }
-            .padding(4)
+            .padding(5)
 
             VStack {
                 Spacer()
@@ -67,13 +66,14 @@ struct MediaThumbnailCell: View {
                             .lineLimit(1)
                         Text(Self.dateFormatter.string(from: item.creationDate))
                             .font(.caption2)
+                            .monospacedDigit()
                             .minimumScaleFactor(0.7)
                             .lineLimit(1)
                             .opacity(0.85)
                     }
-                    .foregroundColor(.white)
+                    .foregroundStyle(.white)
                     .padding(.leading, 6)
-                    .padding(.bottom, 4)
+                    .padding(.bottom, 5)
 
                     Spacer(minLength: 2)
 
@@ -89,19 +89,20 @@ struct MediaThumbnailCell: View {
                 }
                 .background(
                     LinearGradient(
-                        colors: [.clear, .black.opacity(0.82)],
+                        colors: [.clear, .black.opacity(0.84)],
                         startPoint: .top,
                         endPoint: .bottom
                     )
                 )
             }
         }
-        .contentShape(Rectangle())
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
-                .stroke(isSelected ? signalSuccess : Color.clear, lineWidth: 3)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(isSelected ? signalSuccess : Color.clear, lineWidth: 2.5)
         )
-        .cornerRadius(4)
+        .shadow(color: isSelected ? signalSuccess.opacity(0.35) : .clear, radius: 4, y: 1)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(item.isVideo ? "影片" : "相片")，\(item.filename)，大小 \(ByteCountFormatter.string(fromByteCount: item.fileSize, countStyle: .file))")
         .accessibilityHint("點按選取或取消選取，長按可全螢幕預覽")
@@ -112,7 +113,7 @@ struct MediaThumbnailCell: View {
 
     private var checkmarkBadge: some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-            .foregroundColor(isSelected ? signalSuccess : .white)
+            .foregroundStyle(isSelected ? signalSuccess : .white)
             .font(.title3.weight(.semibold))
             .shadow(color: .black.opacity(0.45), radius: 2, x: 0, y: 1)
             .frame(width: 44, height: 44)

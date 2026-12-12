@@ -19,25 +19,25 @@ struct GuideAndUpdateSheet: View {
                 Section(header: Text("本機版本與離線更新說明")) {
                     HStack {
                         Label("目前安裝版本", systemImage: "checkmark.seal.fill")
-                            .foregroundColor(signalSuccess)
+                            .foregroundStyle(signalSuccess)
                         Spacer()
                         Text(appVersionText)
                             .font(.subheadline.monospacedDigit())
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
 
                     HStack {
                         Label("運作模式", systemImage: "lock.shield.fill")
-                            .foregroundColor(brandAccent)
+                            .foregroundStyle(brandAccent)
                         Spacer()
                         Text("100% 本地離線 • 零聯網")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
 
                     Text("更新安裝步驟：於瀏覽器開啟你的 GitHub Actions / Codemagic 最新綠色剔號任務 ➔ 下載 MyPhotoCompressor-IPA.zip ➔ 於「檔案」App 解壓縮 ➔ 匯入 LiveContainer / SideStore 覆蓋安裝即可（不影響相簿與現有設定）。")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .padding(.vertical, 2)
                 }
 
@@ -47,19 +47,19 @@ struct GuideAndUpdateSheet: View {
                             .bold()
                         Text("保留原始長闊像素，僅消除多餘色彩冗餘，手機放大睇極清晰但容量減走 60%-75%。")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
 
                         Text("• 輸出格式（保持原格式 / JPEG / HEIF）")
                             .bold()
                         Text("選「保持原本格式」會自動按原圖格式壓縮；選「HEIF」體積比 JPEG 再細 30%；選「JPEG」兼容性最高。")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
 
                         Text("• 影片畫質（推薦 1080p + HEVC 編碼）")
                             .bold()
                         Text("具備防放大保護：4K 影片會縮至 1080p；若原片低於 1080p（如 720p），則自動保持原解像度壓縮碼率，絕不強行拉大。")
                             .font(.caption)
-                            .foregroundColor(.secondary)
+                            .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
                 }
@@ -74,13 +74,16 @@ struct GuideAndUpdateSheet: View {
                     .padding(.vertical, 4)
                 }
             }
+            .scrollContentBackground(.hidden)
+            .liquidAmbientBackground()
             .navigationTitle("使用教學與版本資訊")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("完成") { dismiss() }
                         .bold()
-                        .foregroundColor(brandAccent)
+                        .tint(brandAccent)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
             }
         }

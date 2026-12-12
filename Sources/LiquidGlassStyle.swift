@@ -1,12 +1,19 @@
 import SwiftUI
 
-// MARK: - 0. 暗房級克制色彩 Token（Apple HIG 單一品牌主色規範）
+// MARK: - 0. 暗房級高級色彩 Token（還原藍紫極光氛圍 + HIG 單一品牌主色規範）
 enum AppThemeTokens {
-    /// 唯一品牌主色：Light #1D4ED8 (對比 6.70:1) / Dark #60A5FA (對比 7.15:1)
+    /// 唯一品牌主色：Light #1D4ED8 (6.70:1) / Dark #60A5FA (7.15:1)
     static func brandAccent(for scheme: ColorScheme) -> Color {
         scheme == .dark
             ? Color(red: 0.376, green: 0.647, blue: 0.980)
             : Color(red: 0.114, green: 0.306, blue: 0.847)
+    }
+
+    /// 次要極光氛圍色（僅用於環境底光與 AI 亮點，不作控制項主色）
+    static func auroraSecondary(for scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.655, green: 0.545, blue: 0.980)
+            : Color(red: 0.486, green: 0.227, blue: 0.929)
     }
 
     /// 節省空間／EXIF 鎖定成功色：Light #15803D / Dark #4ADE80
@@ -24,7 +31,7 @@ enum AppThemeTokens {
     }
 }
 
-// MARK: - 1. 克制單主色背景（減少視覺雜訊，將舞台留給相片內容）
+// MARK: - 1. 藍紫雙極光呼吸背景（還原你最喜歡的通透深邃質感）
 struct LiquidAmbientBackground: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -33,41 +40,52 @@ struct LiquidAmbientBackground: View {
 
     var body: some View {
         ZStack {
-            Color(.systemGroupedBackground).ignoresSafeArea()
+            (scheme == .dark
+                ? Color(red: 0.035, green: 0.045, blue: 0.075)
+                : Color(.systemGroupedBackground))
+                .ignoresSafeArea()
 
             if !reduceTransparency {
                 GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
-                    let accent = AppThemeTokens.brandAccent(for: scheme)
+                    let primaryGlow = AppThemeTokens.brandAccent(for: scheme)
+                    let secondaryGlow = AppThemeTokens.auroraSecondary(for: scheme)
 
-                    Circle()
-                        .fill(
-                            RadialGradient(
-                                colors: [accent.opacity(scheme == .dark ? 0.16 : 0.08), .clear],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: w * 0.65
+                    ZStack {
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [primaryGlow.opacity(scheme == .dark ? 0.24 : 0.10), .clear],
+                                    center: .center, startRadius: 10, endRadius: w * 0.75
+                                )
                             )
-                        )
-                        .frame(width: w * 1.1, height: w * 1.1)
-                        .offset(
-                            x: animate ? -w * 0.12 : w * 0.04,
-                            y: animate ? -h * 0.06 : h * 0.03
-                        )
+                            .frame(width: w * 1.25, height: w * 1.25)
+                            .offset(x: animate ? -w * 0.18 : -w * 0.05, y: animate ? -h * 0.12 : -h * 0.04)
+
+                        Circle()
+                            .fill(
+                                RadialGradient(
+                                    colors: [secondaryGlow.opacity(scheme == .dark ? 0.20 : 0.08), .clear],
+                                    center: .center, startRadius: 10, endRadius: w * 0.7
+                                )
+                            )
+                            .frame(width: w * 1.15, height: w * 1.15)
+                            .offset(x: animate ? w * 0.22 : w * 0.08, y: animate ? h * 0.28 : h * 0.18)
+                    }
                 }
                 .ignoresSafeArea()
             }
         }
         .onAppear {
             guard !reduceMotion, !reduceTransparency else { return }
-            withAnimation(.easeInOut(duration: 9.0).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 10.0).repeatForever(autoreverses: true)) {
                 animate = true
             }
         }
     }
 }
-// MARK: - 2. 內容層卡片與功能層懸浮膠囊修飾器（Apple HIG 兩層架構分離）
+// MARK: - 2. 內容層通透卡片與功能層懸浮玻璃修飾器（Apple HIG 兩層架構分離）
 struct LiquidGlassCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let interactive: Bool
@@ -78,21 +96,35 @@ struct LiquidGlassCardModifier: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(
-                reduceTransparency
-                    ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
-                    : AnyShapeStyle(.regularMaterial),
-                in: shape
-            )
+            .background {
+                if reduceTransparency {
+                    shape.fill(Color(.secondarySystemGroupedBackground))
+                } else {
+                    shape
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            shape.fill(
+                                scheme == .dark
+                                    ? Color.white.opacity(interactive ? 0.055 : 0.03)
+                                    : Color.white.opacity(0.65)
+                            )
+                        )
+                }
+            }
             .overlay(
                 shape.stroke(
                     contrast == .increased
                         ? Color.primary.opacity(0.45)
-                        : (scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08)),
-                    lineWidth: contrast == .increased ? 1.5 : 0.75
+                        : LinearGradient(
+                            colors: scheme == .dark
+                                ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
+                                : [Color.black.opacity(0.08), Color.black.opacity(0.03)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                    lineWidth: contrast == .increased ? 1.5 : 0.65
                 )
             )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.22 : 0.04), radius: 8, x: 0, y: 4)
     }
 }
 
@@ -104,21 +136,36 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(
-                reduceTransparency
-                    ? AnyShapeStyle(Color(.secondarySystemGroupedBackground))
-                    : AnyShapeStyle(.thinMaterial),
-                in: Capsule()
-            )
+            .background {
+                if reduceTransparency {
+                    Capsule().fill(Color(.secondarySystemGroupedBackground))
+                } else {
+                    Capsule()
+                        .fill(.thinMaterial)
+                        .overlay(
+                            Capsule().fill(
+                                scheme == .dark
+                                    ? Color.white.opacity(interactive ? 0.08 : 0.04)
+                                    : Color.white.opacity(0.72)
+                            )
+                        )
+                }
+            }
             .overlay(
                 Capsule().stroke(
                     contrast == .increased
                         ? Color.primary.opacity(0.5)
-                        : (scheme == .dark ? Color.white.opacity(0.24) : Color.black.opacity(0.10)),
+                        : LinearGradient(
+                            colors: scheme == .dark
+                                ? [Color.white.opacity(0.28), Color.white.opacity(0.08)]
+                                : [Color.black.opacity(0.12), Color.black.opacity(0.04)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
                     lineWidth: contrast == .increased ? 1.5 : 0.75
                 )
             )
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.25 : 0.06), radius: 8, x: 0, y: 4)
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -128,14 +175,15 @@ struct LiquidSpringButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
-            .opacity(configuration.isPressed ? 0.9 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.965 : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
             .animation(
                 reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.68),
                 value: configuration.isPressed
             )
     }
 }
+
 // MARK: - 4. 液態滑動確認條（防誤刪 + VoiceOver 輔具支援）
 struct LiquidSlideToConfirm: View {
     let title: String
@@ -156,19 +204,19 @@ struct LiquidSlideToConfirm: View {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(accentColor.opacity(0.15 + 0.2 * progress))
+                    .fill(accentColor.opacity(0.16 + 0.22 * progress))
                     .overlay(Capsule().stroke(accentColor.opacity(0.45), lineWidth: 1))
 
                 Text(title)
                     .font(.subheadline.bold())
-                    .foregroundColor(accentColor)
+                    .foregroundStyle(accentColor)
                     .frame(maxWidth: .infinity)
                     .opacity(Double(1.0 - progress * 1.4))
 
                 Circle()
                     .fill(accentColor)
                     .frame(width: knobSize, height: knobSize)
-                    .overlay(Image(systemName: icon).foregroundColor(.white).font(.headline))
+                    .overlay(Image(systemName: icon).foregroundStyle(.white).font(.headline))
                     .shadow(color: accentColor.opacity(0.35), radius: 6, y: 2)
                     .padding(.leading, 4)
                     .offset(x: dragOffset)
@@ -215,7 +263,50 @@ struct LiquidSlideToConfirm: View {
     }
 }
 
-// MARK: - 5. View 快捷擴展
+// MARK: - 5. 懸浮功能層專用液態玻璃修飾器（僅用於底部執行列 / 懸浮導航層）
+struct LiquidFloatingDockModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .background {
+                if reduceTransparency {
+                    shape.fill(Color(.secondarySystemGroupedBackground))
+                } else {
+                    shape
+                        .fill(.regularMaterial)
+                        .overlay(
+                            shape.fill(
+                                scheme == .dark
+                                    ? Color.white.opacity(0.06)
+                                    : Color.white.opacity(0.55)
+                            )
+                        )
+                }
+            }
+            .overlay(
+                shape.stroke(
+                    contrast == .increased
+                        ? Color.primary.opacity(0.5)
+                        : LinearGradient(
+                            colors: scheme == .dark
+                                ? [Color.white.opacity(0.32), Color.white.opacity(0.08)]
+                                : [Color.white.opacity(0.9), Color.black.opacity(0.08)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                    lineWidth: contrast == .increased ? 1.5 : 0.85
+                )
+            )
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.10), radius: 18, x: 0, y: 8)
+    }
+}
+
+// MARK: - 6. View 快捷擴展
 extension View {
     func liquidGlassCard(cornerRadius: CGFloat = 18, interactive: Bool = false) -> some View {
         modifier(LiquidGlassCardModifier(cornerRadius: cornerRadius, interactive: interactive))
@@ -223,6 +314,10 @@ extension View {
 
     func liquidGlassCapsule(interactive: Bool = false) -> some View {
         modifier(LiquidGlassCapsuleModifier(interactive: interactive))
+    }
+
+    func liquidFloatingDock(cornerRadius: CGFloat = 24) -> some View {
+        modifier(LiquidFloatingDockModifier(cornerRadius: cornerRadius))
     }
 
     func liquidAmbientBackground() -> some View {

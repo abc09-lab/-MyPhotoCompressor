@@ -22,32 +22,35 @@ struct ComparePreviewSheet: View {
             VStack(spacing: 12) {
                 if let oImg = origImage, let cImg = compImage {
                     HStack {
-                        VStack {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("壓縮前原圖")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.secondary)
                             Text(ByteCountFormatter.string(fromByteCount: Int64(origSize), countStyle: .file))
-                                .bold()
+                                .font(.subheadline.bold())
+                                .monospacedDigit()
                         }
                         Spacer()
                         let pct = origSize > 0 ? Int((1.0 - Double(compSize) / Double(origSize)) * 100) : 0
                         Text("節省 \(max(0, pct))%")
                             .font(.headline)
+                            .monospacedDigit()
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .foregroundColor(signalSuccess)
-                            .background(signalSuccess.opacity(0.15), in: Capsule())
+                            .foregroundStyle(signalSuccess)
+                            .background(signalSuccess.opacity(0.16), in: Capsule())
                         Spacer()
-                        VStack {
+                        VStack(alignment: .trailing, spacing: 2) {
                             Text("壓縮後效果")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundStyle(.secondary)
                             Text(ByteCountFormatter.string(fromByteCount: Int64(compSize), countStyle: .file))
-                                .bold()
-                                .foregroundColor(brandAccent)
+                                .font(.subheadline.bold())
+                                .monospacedDigit()
+                                .foregroundStyle(brandAccent)
                         }
                     }
-                    .padding(12)
+                    .padding(14)
                     .liquidGlassCard(cornerRadius: 18, interactive: false)
                     .padding(.horizontal)
 
@@ -77,16 +80,16 @@ struct ComparePreviewSheet: View {
                                     .shadow(color: .black.opacity(0.45), radius: 3)
                                 Circle()
                                     .fill(brandAccent)
-                                    .frame(width: 28, height: 28)
+                                    .frame(width: 32, height: 32)
                                     .overlay(
                                         Image(systemName: "arrow.left.and.right")
                                             .font(.caption2.bold())
-                                            .foregroundColor(.white)
+                                            .foregroundStyle(.white)
                                     )
                                     .overlay(Circle().stroke(Color.white, lineWidth: 2))
                                     .shadow(color: .black.opacity(0.35), radius: 4)
                             }
-                            .offset(x: (geo.size.width * splitRatio) - 14)
+                            .offset(x: min(max(0, geo.size.width - 32), max(0, (geo.size.width * splitRatio) - 16)))
                         }
                         .contentShape(Rectangle())
                         .gesture(
@@ -112,23 +115,27 @@ struct ComparePreviewSheet: View {
 
                     Text("左右拖動分隔線對比畫質（左：原圖 / 右：壓縮後）")
                         .font(.caption)
-                        .foregroundColor(.secondary)
+                        .foregroundStyle(.secondary)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
+                        .padding(.vertical, 7)
+                        .liquidGlassCapsule(interactive: false)
                 } else {
                     Spacer()
                     ProgressView("正在生成即時壓縮對比...")
                     Spacer()
                 }
             }
-            .padding(.bottom, 8)
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+            .liquidAmbientBackground()
             .navigationTitle("畫質與容量對比")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .confirmationAction) {
                     Button("關閉") { dismiss() }
-                        .foregroundColor(brandAccent)
+                        .bold()
+                        .tint(brandAccent)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
             }
         }

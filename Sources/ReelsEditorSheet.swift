@@ -20,6 +20,7 @@ struct ReelsEditorSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let brandAccent = AppThemeTokens.brandAccent(for: .dark)
+    private let auroraSecondary = AppThemeTokens.auroraSecondary(for: .dark)
     private let signalDestructive = AppThemeTokens.signalDestructive(for: .dark)
 
     @State private var segments: [VideoClipSegment] = []
@@ -61,7 +62,14 @@ struct ReelsEditorSheet: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Color(red: 0.03, green: 0.035, blue: 0.06).ignoresSafeArea()
+            RadialGradient(
+                colors: [auroraSecondary.opacity(0.22), brandAccent.opacity(0.10), .clear],
+                center: .top,
+                startRadius: 20,
+                endRadius: 460
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 10) {
                 HStack {
@@ -75,25 +83,24 @@ struct ReelsEditorSheet: View {
                     } label: {
                         Image(systemName: "xmark")
                             .font(.headline)
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.14))
-                            .clipShape(Circle())
+                            .liquidGlassCapsule(interactive: true)
                     }
+                    .buttonStyle(LiquidSpringButtonStyle())
                     .accessibilityLabel("關閉")
 
                     Spacer()
 
                     HStack(spacing: 6) {
                         Image(systemName: "film.stack")
-                            .foregroundColor(brandAccent)
+                            .foregroundStyle(auroraSecondary)
                         Text("Reels 極速模式")
                             .font(.subheadline.bold())
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                     }
-                    .padding(.horizontal, 14).padding(.vertical, 6)
-                    .background(Color.white.opacity(0.12))
-                    .clipShape(Capsule())
+                    .padding(.horizontal, 14).padding(.vertical, 7)
+                    .liquidGlassCapsule(interactive: false)
 
                     Spacer()
 
@@ -105,11 +112,12 @@ struct ReelsEditorSheet: View {
                             Image(systemName: "arrow.right")
                         }
                         .font(.subheadline.bold())
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(segments.isEmpty || isExporting ? Color.gray : brandAccent)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .background(segments.isEmpty || isExporting ? Color.gray.opacity(0.5) : brandAccent)
                         .clipShape(Capsule())
                     }
+                    .buttonStyle(LiquidSpringButtonStyle())
                     .disabled(segments.isEmpty || isExporting)
                 }
                 .padding(.horizontal, 14)
@@ -122,13 +130,12 @@ struct ReelsEditorSheet: View {
                         RawAVPlayerLayerView(player: player, gravity: .resizeAspect)
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
 
-
                         ForEach(subtitles.indices, id: \.self) { idx in
                             let sub = subtitles[idx]
                             if currentTime >= sub.startSec && currentTime <= sub.endSec {
                                 Text(sub.text)
                                     .font(.system(size: sub.fontSize * 0.58, weight: .heavy))
-                                    .foregroundColor(Color(sub.color.uiColor))
+                                    .foregroundStyle(Color(sub.color.uiColor))
                                     .shadow(color: .black, radius: 3, x: 1, y: 1)
                                     .padding(.horizontal, 8).padding(.vertical, 4)
                                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(selectedSubID == sub.id ? brandAccent : Color.clear, lineWidth: 1.5))
@@ -168,18 +175,18 @@ struct ReelsEditorSheet: View {
                     Button { togglePlay() } label: {
                         Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                             .font(.headline)
-                            .foregroundColor(.white)
+                            .foregroundStyle(.white)
                             .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.14))
-                            .clipShape(Circle())
+                            .liquidGlassCapsule(interactive: true)
                     }
+                    .buttonStyle(LiquidSpringButtonStyle())
                     .accessibilityLabel(isPlaying ? "暫停" : "播放")
 
                     Spacer()
 
                     Text("\(currentTime.fmtTimeString()) / \(totalDuration.fmtTimeString())")
                         .font(.caption.bold().monospacedDigit())
-                        .foregroundColor(.white.opacity(0.85))
+                        .foregroundStyle(.white.opacity(0.85))
 
                     Spacer()
 
@@ -191,17 +198,18 @@ struct ReelsEditorSheet: View {
                         } label: {
                             Image(systemName: "trash")
                                 .font(.subheadline)
-                                .foregroundColor(signalDestructive)
+                                .foregroundStyle(signalDestructive)
                                 .frame(width: 44, height: 44)
-                                .background(Color.white.opacity(0.12))
-                                .clipShape(Circle())
+                                .liquidGlassCapsule(interactive: true)
                         }
+                        .buttonStyle(LiquidSpringButtonStyle())
                         .accessibilityLabel("刪除目前片段")
                     } else {
                         Color.clear.frame(width: 44, height: 44)
                     }
                 }
                 .padding(.horizontal, 18)
+
 
                 reelsTimelineStrip
 
@@ -221,8 +229,8 @@ struct ReelsEditorSheet: View {
                     Text(msg)
                         .font(.caption.bold())
                         .padding(.horizontal, 16).padding(.vertical, 8)
-                        .foregroundColor(.white)
-                        .background(Color.black.opacity(0.82), in: Capsule())
+                        .foregroundStyle(.white)
+                        .liquidGlassCapsule(interactive: false)
                         .padding(.top, 56)
                     Spacer()
                 }
@@ -306,24 +314,22 @@ struct ReelsEditorSheet: View {
                             }
                         }
                         .frame(width: segW, height: 46)
-                        .cornerRadius(10)
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(isSel ? Color.white : Color.clear, lineWidth: 2.5))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(isSel ? Color.white : Color.clear, lineWidth: 2.5))
                         .onTapGesture { selectedSegIdx = idx }
                     }
                 }
                 .padding(.horizontal, 12)
             }
             .frame(height: 52)
-            .background(Color.white.opacity(0.06))
-            .cornerRadius(12)
+            .liquidGlassCard(cornerRadius: 14, interactive: false)
 
             PhotosPicker(selection: $addVideoItems, maxSelectionCount: 8, matching: .videos) {
                 Image(systemName: "plus")
                     .font(.title3.bold())
-                    .foregroundColor(.black)
-                    .frame(width: 44, height: 46)
-                    .background(Color.white)
-                    .cornerRadius(12)
+                    .foregroundStyle(.black)
+                    .frame(width: 44, height: 48)
+                    .background(Color.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .accessibilityLabel("加入新影片片段")
         }
@@ -353,14 +359,18 @@ struct ReelsEditorSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
-                    .foregroundColor(isSel ? .black : .white)
-                    .background(isSel ? Color.white : Color.white.opacity(0.12))
-                    .cornerRadius(12)
+                    .foregroundStyle(isSel ? Color.white : Color.white.opacity(0.75))
+                    .background(
+                        isSel ? AnyShapeStyle(brandAccent) : AnyShapeStyle(Color.white.opacity(0.08)),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
                 }
+                .buttonStyle(LiquidSpringButtonStyle())
             }
         }
+        .padding(6)
+        .liquidFloatingDock(cornerRadius: 18)
     }
-
     @ViewBuilder
     private var reelsToolDrawer: some View {
         VStack(spacing: 8) {
@@ -368,7 +378,7 @@ struct ReelsEditorSheet: View {
                 HStack(spacing: 10) {
                     Button("+ 音樂檔") { showAudioImporter = true }.buttonStyle(.borderedProminent).tint(brandAccent).font(.caption.bold())
                     PhotosPicker(selection: $bgmVideoItem, matching: .videos) {
-                        Label("影片抽音", systemImage: "film").font(.caption.bold()).padding(7).background(brandAccent.opacity(0.22)).foregroundColor(brandAccent).cornerRadius(8)
+                        Label("影片抽音", systemImage: "film").font(.caption.bold()).padding(7).background(brandAccent.opacity(0.22)).foregroundStyle(brandAccent).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     Toggle("原聲靜音", isOn: $muteOriginal).font(.caption).onChange(of: muteOriginal) { _, _ in rebuildPreview() }
                 }
@@ -396,10 +406,9 @@ struct ReelsEditorSheet: View {
                             if isGeneratingAI { ProgressView().scaleEffect(0.75) }
                             Image(systemName: "sparkles")
                             Text(isGeneratingAI ? "聽寫中…" : "一鍵 AI 上字幕")
-                        }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6).background(brandAccent).foregroundColor(.white).clipShape(Capsule())
+                        }.font(.caption.bold()).padding(.horizontal, 12).padding(.vertical, 6).background(brandAccent).foregroundStyle(.white).clipShape(Capsule())
                     }.disabled(isGeneratingAI)
                 }
-
             } else if activeDock == 3 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -411,7 +420,7 @@ struct ReelsEditorSheet: View {
                                 Text(style.rawValue).font(.caption.bold())
                                     .padding(.horizontal, 12).padding(.vertical, 7)
                                     .background(igFilter == style ? brandAccent : Color.white.opacity(0.15))
-                                    .foregroundColor(.white).clipShape(Capsule())
+                                    .foregroundStyle(.white).clipShape(Capsule())
                             }
                         }
                     }
@@ -433,7 +442,7 @@ struct ReelsEditorSheet: View {
                             } label: { Text(em).font(.title2) }
                         }
                         if let sid = selectedStickerID, let idx = stickers.firstIndex(where: { $0.id == sid }) {
-                            Button(role: .destructive) { stickers.remove(at: idx); selectedStickerID = nil } label: { Image(systemName: "trash").foregroundColor(signalDestructive) }
+                            Button(role: .destructive) { stickers.remove(at: idx); selectedStickerID = nil } label: { Image(systemName: "trash").foregroundStyle(signalDestructive) }
                         }
                     }
                 }
@@ -600,3 +609,4 @@ struct ReelsEditorSheet: View {
         }
     }
 }
+
