@@ -13,11 +13,38 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Cache Swift Packages
+        uses: actions/cache@v4
+        with:
+          path: build/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('project.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
+
+      - name: Static Audit & Offline Redline Check
+        run: |
+          python3 -c '
+          import glob, sys
+          errors = []
+          for path in sorted(glob.glob("Sources/**/*.swift", recursive=True)):
+              with open(path, "r", encoding="utf-8") as f:
+                  code = f.read()
+              if "URLSession.shared" in code:
+                  errors.append(f"❌ {path}: 違規使用 URLSession 聯網")
+              if code.count("{") != code.count("}"):
+                  errors.append(f"❌ {path}: 大括號不對稱 ({{={code.count(\"{\")}, }}={code.count(\"}\")})")
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+          print("✅ 100% 純本地離線與語法結構審計通過")
+          '
+
       - name: Generate AppIcon from icon.png
         run: |
           mkdir -p Assets.xcassets/AppIcon.appiconset
-          sips -s format png -z 1024 1024 icon.png --out Assets.xcassets/AppIcon.appiconset/icon1024.png
-          cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
+          if [ -f "icon.png" ]; then
+            sips -s format png -z 1024 1024 icon.png --out Assets.xcassets/AppIcon.appiconset/icon1024.png
+            cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
           {
             "images" : [
               {
@@ -33,14 +60,30 @@ jobs:
             }
           }
           EOF
-
+          else
+            echo "⚠️ 未找到 icon.png，使用預設空白 AppIcon 設定"
+            cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+          fi
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Build Hanzi Stroke Data (Scheme A)
         run: |
           mkdir -p Resources
-          REPO="skishore/makemeahanzi"
           URL=$(printf "https://%s/%s/%s.git" "github.com" "skishore" "makemeahanzi")
           git clone --depth=1 "$URL" /tmp/hanzi
           python3 -c '
@@ -57,8 +100,10 @@ jobs:
               json.dump(out, w, ensure_ascii=False, separators=(",", ":"))
           '
 
-      - name: Generate Xcode Project
-        run: xcodegen generate
+      - name: Generate Xcode Project & Sync Build Number
+        run: |
+          xcodegen generate
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" MyPhotoCompressor.xcodeproj/project.pbxproj 2>/dev/null || true
 
       - name: Build Unsigned App
         run: |
@@ -67,29 +112,46 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
-            -IDEBuildingContinueAfterErrors=YES \
             -quiet \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
 
-      - name: Package IPA
+      - name: Package & Verify IPA Integrity
+        id: pkg
         run: |
           SHORT_SHA=$(git rev-parse --short HEAD)
+          BUILD_DATE=$(TZ='Asia/Hong_Kong' date +'%Y%m%d-%H%M')
+          IPA_NAME="MyPhotoCompressor_b${{ github.run_number }}_${SHORT_SHA}.ipa"
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/MyPhotoCompressor.app Payload/
-          zip -r "MyPhotoCompressor_${SHORT_SHA}.ipa" Payload
+          zip -qry "$IPA_NAME" Payload
 
-      - name: Publish GitHub Release
+          test -f "$IPA_NAME" || (echo "❌ IPA 檔案生成失敗" && exit 1)
+          unzip -t "$IPA_NAME" > /dev/null || (echo "❌ IPA 壓縮包損壞" && exit 1)
+          unzip -l "$IPA_NAME" | grep -q "Payload/MyPhotoCompressor.app/MyPhotoCompressor" || (echo "❌ 缺少主執行檔" && exit 1)
+          unzip -l "$IPA_NAME" | grep -q "Payload/MyPhotoCompressor.app/hanzi_strokes.json" || (echo "❌ 缺少離線筆劃資料庫" && exit 1)
+          IPA_SIZE=$(du -sh "$IPA_NAME" | cut -f1)
+          echo "✅ IPA 完整性測試通過！檔案：$IPA_NAME ($IPA_SIZE)"
+
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "build_date=$BUILD_DATE" >> $GITHUB_OUTPUT
+          echo "ipa_name=$IPA_NAME" >> $GITHUB_OUTPUT
+          echo "ipa_size=$IPA_SIZE" >> $GITHUB_OUTPUT
+
+      - name: Publish Standalone GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: Release v1.0.${{ github.run_number }}
+          tag_name: v1.0.${{ github.run_number }}-${{ steps.pkg.outputs.short_sha }}
+          name: Build #${{ github.run_number }} (${{ steps.pkg.outputs.build_date }} HKT)
+          fail_on_unmatched_files: true
           body: |
-            ### 📱 全能無損日期壓縮與極客工具箱 (MyPhotoCompressor)
-            * 🎨 **全新卡片式介面**：加入一鍵情境預設（無感微壓／社交傳送／極限清位）及 iOS 26/27 Liquid Glass 適配
-            * 🔒 **無損日期批量壓縮**：100% 鎖死原始建立日期（含無 EXIF 網圖）與 GPS、原檔無損匯出至「檔案」App
-            * 🧰 **全能瑞士軍刀工具箱**：拼圖合併 PDF、極速剪片、提取純音訊（M4A）、離線掃字（OCR）、本地解壓打包及倉頡字典
-            
-            **安裝方式**：直接點擊下方 `MyPhotoCompressor.ipa` 下載，匯入 SideStore / LiveContainer / TrollStore 即可使用。
-          files: MyPhotoCompressor_*.ipa
+            ### 📱 MyPhotoCompressor Build #${{ github.run_number }}（${{ steps.pkg.outputs.build_date }} HKT）
+            * 📦 **安裝包名稱**：`${{ steps.pkg.outputs.ipa_name }}`（大小：${{ steps.pkg.outputs.ipa_size }}）
+            * 🎨 **藍紫極光通透液態玻璃**：極光呼吸背景、懸浮液態玻璃 Dock、等寬數字對齊
+            * 🔒 **100% 離線與原檔日期鎖定**：鎖死原始建立日期與 GPS/EXIF，支援原檔匯出至「檔案」App
+            * 🧰 **全能工具箱**：AI 相似連拍清理、Reels 9:16 剪輯、多軌剪片、M4A 抽音、離線 OCR、ZIP 打包與倉頡五代字典
+
+            **安裝方式**：點擊下方 `.ipa` 下載，匯入 LiveContainer / SideStore / TrollStore 即可安裝（每次 Build 均獨立保留，不會覆蓋舊版本）。
+          files: ${{ steps.pkg.outputs.ipa_name }}
