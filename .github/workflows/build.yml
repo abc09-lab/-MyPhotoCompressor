@@ -23,7 +23,7 @@ jobs:
 
       - name: Static Audit & Offline Redline Check
         run: |
-          python3 -c '
+          python3 - << 'EOF'
           import glob, sys
           errors = []
           for path in sorted(glob.glob("Sources/**/*.swift", recursive=True)):
@@ -31,12 +31,15 @@ jobs:
                   code = f.read()
               if "URLSession.shared" in code:
                   errors.append(f"❌ {path}: 違規使用 URLSession 聯網")
-              if code.count("{") != code.count("}"):
-                  errors.append(f"❌ {path}: 大括號不對稱 ({{={code.count(\"{\")}, }}={code.count(\"}\")})")
+              open_c = code.count("{")
+              close_c = code.count("}")
+              if open_c != close_c:
+                  errors.append(f"❌ {path}: 大括號不對稱 ({open_c} vs {close_c})")
           if errors:
               print("\n".join(errors))
               sys.exit(1)
           print("✅ 100% 純本地離線與語法結構審計通過")
+          EOF
           '
 
       - name: Generate AppIcon from icon.png
