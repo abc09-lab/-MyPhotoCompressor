@@ -27,6 +27,49 @@ class AppViewModel: ObservableObject {
         if exts.isEmpty { return "未選取" }
         return exts.count == 1 ? "原格式: \(exts[0])" : "多種: \(exts.joined(separator: "/"))"
     }
+    
+    func estimateCompressedSize(
+        photoFormat: PhotoOutputFormat,
+        photoQuality: Double,
+        photoScale: Double,
+        convertLiveToStatic: Bool,
+        videoRes: VideoResolutionOption,
+        videoCodec: VideoCodecOption,
+        targetMbps: Double
+    ) -> (estimatedBytes: Int64, savedBytes: Int64) {
+        let items = selectedItemsList
+        guard !items.isEmpty else { return (0, 0) }
+        var totalEstimated: Double = 0
+
+        for item in items {
+            let orig = Double(item.fileSize)
+            if item.isVideo {
+                let resFactor: Double = {
+                    switch videoRes {
+                    case .original: return 0.72
+                    case .p1080: return 0.45
+                    case .p720: return 0.26
+                    }
+                }()
+                let codecFactor: Double = (videoCodec == .hevc) ? 0.82 : 1.0
+                let bitrateFactor: Double = targetMbps > 0 ? min(1.0, max(0.25, targetMbps / 18.0)) : 1.0
+                totalEstimated += orig * min(0.92, resFactor * codecFactor * bitrateFactor)
+            } else {
+                if item.isLivePhoto && !convertLiveToStatic {
+                    totalEstimated += orig
+                    continue
+                }
+                let liveFactor: Double = (item.isLivePhoto && convertLiveToStatic) ? 0.55 : 1.0
+                let areaFactor = photoScale * photoScale
+                let qualityFactor = 0.16 + (photoQuality * 0.58)
+                let formatFactor: Double = (photoFormat == .heif) ? 0.78 : 1.0
+                totalEstimated += orig * min(0.95, liveFactor * areaFactor * qualityFactor * formatFactor)
+            }
+        }
+        let est = Int64(totalEstimated)
+        let saved = max(0, selectedTotalSize - est)
+        return (est, saved)
+    }
 
     func loadPhotoLibrary(force: Bool = false) {
         guard !isLoadingLibrary, (force || allItems.isEmpty) else { return }

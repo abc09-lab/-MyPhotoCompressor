@@ -10,6 +10,7 @@ struct ToolboxTabView: View {
 
     @State private var activeSheetTool: SheetTool?
     @State private var activeFullScreenTool: FullScreenTool?
+    @State private var showMoreUtilities = false
 
     enum SheetTool: Identifiable {
         case collage, audio, ocr, qr, cangjie, notes
@@ -166,21 +167,49 @@ struct ToolboxTabView: View {
 
     private var utilityRowsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(isEN ? "Offline Utilities" : "隨身效率工具")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
+            Button {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
+                    showMoreUtilities.toggle()
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "ellipsis.circle.fill")
+                        .font(.subheadline.bold())
+                        .foregroundStyle(brandAccent)
+                        .frame(width: 30, height: 30)
+                        .background(brandAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(isEN ? "More Offline Utilities" : "更多本地隨身小工具")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.primary)
+                        Text(isEN ? "Cangjie · Code Notes · QR Code" : "倉頡五代字典 · 代碼筆記 · QR 生成器")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: showMoreUtilities ? "chevron.up" : "chevron.down")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .liquidGlassCard(cornerRadius: 16, interactive: true)
+            }
+            .buttonStyle(LiquidSpringButtonStyle())
 
-            VStack(spacing: 10) {
-                ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill") {
-                    activeSheetTool = .cangjie
+            if showMoreUtilities {
+                VStack(spacing: 10) {
+                    ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill") {
+                        activeSheetTool = .cangjie
+                    }
+                    ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right") {
+                        activeSheetTool = .notes
+                    }
+                    ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode") {
+                        activeSheetTool = .qr
+                    }
                 }
-                ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right") {
-                    activeSheetTool = .notes
-                }
-                ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode") {
-                    activeSheetTool = .qr
-                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
     }

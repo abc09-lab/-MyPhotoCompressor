@@ -154,7 +154,7 @@ struct ContentView: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 4)
-                .padding(.bottom, 130)
+                .padding(.bottom, 175)
             }
             .allowsHitTesting(!vm.isProcessing)
             .liquidAmbientBackground()
@@ -360,19 +360,59 @@ struct ContentView: View {
     }
 
     private var bottomActionBar: some View {
-        VStack(spacing: 6) {
-            if !vm.progressText.isEmpty || vm.savedBytes > 0 || vm.isProcessing {
-                HStack(spacing: 8) {
-                    Text(vm.progressText).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
-                    if vm.isProcessing {
+        let est = vm.estimateCompressedSize(
+            photoFormat: photoFormat, photoQuality: photoQuality, photoScale: photoScale,
+            convertLiveToStatic: convertLiveToStatic, videoRes: videoResolution,
+            videoCodec: videoCodec, targetMbps: targetMbps
+        )
+
+        return VStack(spacing: 8) {
+            if vm.isProcessing {
+                VStack(spacing: 5) {
+                    HStack(spacing: 8) {
+                        Text(vm.progressText).font(.caption2.bold()).foregroundStyle(.primary).lineLimit(1)
+                        Spacer()
+                        Text("\(Int(vm.batchProgress * 100))%")
+                            .font(.caption2.bold().monospacedDigit())
+                            .foregroundStyle(brandAccent)
                         Button { vm.cancelBatchProcessing() } label: {
                             Label(appLang == .en ? "Stop" : "停止", systemImage: "stop.circle.fill")
                                 .font(.caption2.bold()).padding(.horizontal, 8).padding(.vertical, 3)
                                 .background(signalDestructive.opacity(0.16)).foregroundStyle(signalDestructive).clipShape(Capsule())
                         }
                         .buttonStyle(LiquidSpringButtonStyle())
-                    } else if vm.savedBytes > 0 {
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.primary.opacity(0.10))
+                            Capsule()
+                                .fill(LinearGradient(colors: [brandAccent, auroraSecondary], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(8, geo.size.width * CGFloat(vm.batchProgress)))
+                                .animation(.easeOut(duration: 0.25), value: vm.batchProgress)
+                        }
+                    }
+                    .frame(height: 5)
+                }
+            } else if !vm.selectedIDs.isEmpty && est.savedBytes > 0 {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.down.right.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(signalSuccess)
+                    let estStr = ByteCountFormatter.string(fromByteCount: est.estimatedBytes, countStyle: .file)
+                    let saveStr = ByteCountFormatter.string(fromByteCount: est.savedBytes, countStyle: .file)
+                    Text(appLang == .en ? "Est. \(estStr) (Save ~\(saveStr))" : "預計壓縮後約 \(estStr)（可省下 ~\(saveStr)）")
+                        .font(.caption.bold())
+                        .foregroundStyle(signalSuccess)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer()
+                }
+            } else if vm.savedBytes > 0 || !vm.progressText.isEmpty {
+                HStack(spacing: 8) {
+                    Text(vm.progressText).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    if vm.savedBytes > 0 {
                         Text(t.savedTotal(ByteCountFormatter.string(fromByteCount: vm.savedBytes, countStyle: .file)))
                             .font(.caption2.bold()).foregroundStyle(signalSuccess).monospacedDigit()
                     }
