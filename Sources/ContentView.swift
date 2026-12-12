@@ -228,8 +228,10 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(cornerRadius: 20, interactive: true)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
     }
+
 
     private var aiCleanerEntryCard: some View {
         Button {
@@ -257,7 +259,8 @@ struct ContentView: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .liquidGlassCard(cornerRadius: 18, interactive: true)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
         }
         .buttonStyle(LiquidSpringButtonStyle())
     }
@@ -340,7 +343,8 @@ struct ContentView: View {
             }
         }
         .padding(16)
-        .liquidGlassCard(cornerRadius: 20, interactive: false)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
     }
 
     private func presetChip(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -350,7 +354,8 @@ struct ContentView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .foregroundStyle(.primary)
-                .liquidGlassCapsule(interactive: true)
+                .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                .overlay(Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 1))
         }
         .buttonStyle(LiquidSpringButtonStyle())
     }

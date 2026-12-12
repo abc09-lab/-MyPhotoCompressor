@@ -3,418 +3,226 @@ import Photos
 
 struct ToolboxTabView: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var vm: AppViewModel
     let isEN: Bool
-    let onOpenBrowser: () -> Void
     var onJumpToCompress: ((String) -> Void)? = nil
 
-    @State private var activeSheetTool: SheetTool?
-    @State private var activeFullScreenTool: FullScreenTool?
-    @State private var showMoreUtilities = false
-
-    enum SheetTool: Identifiable {
-        case collage, audio, ocr, qr, cangjie, notes
-        var id: Int { hashValue }
-    }
-
-    enum FullScreenTool: Identifiable {
-        case videoClip, reels
-        var id: Int { hashValue }
-    }
-
     private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
-    private var auroraSecondary: Color { AppThemeTokens.auroraSecondary(for: scheme) }
-    private var photos: [MediaItem] { vm.selectedItemsList.filter { !$0.isVideo } }
-    private var videos: [MediaItem] { vm.selectedItemsList.filter { $0.isVideo } }
-    private let cols = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+    @State private var showPicker = false
+    @State private var pickerTitle = ""
+    @State private var pickerMediaType: PickerMediaFilter = .all
+    @State private var pickerMaxCount = 10
+    @State private var pendingTool: ToolType? = nil
+    @State private var pendingItems: [MediaItem] = []
+
+    @State private var activeTool: ToolType? = nil
+    @State private var showCangjie = false
+    @State private var showCodeNotes = false
+
+    enum ToolType: String, Identifiable {
+        case clip, reels, collage, audio, ocr, qr
+        var id: String { rawValue }
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 18) {
-                    mediaPickerBanner
-                    reelsSpotlightBanner
-                    mediaToolsGrid
-                    utilityRowsSection
-                }
-                .padding()
-                .padding(.bottom, 20)
-            }
-            .liquidAmbientBackground()
-            .navigationTitle(isEN ? "Toolbox" : "瑞士軍刀工具箱")
-            .fullScreenCover(item: $activeFullScreenTool) { tool in
-                switch tool {
-                case .reels:
-                    ReelsEditorSheet(initialVideos: videos, isEN: isEN) { newLocalId in
-                        activeFullScreenTool = nil
-                        onJumpToCompress?(newLocalId)
+                VStack(spacing: 16) {
+                    // 頂部導引橫幅：改用系統分組底板 + 細膩描邊，凸顯主色標籤
+                    HStack(spacing: 12) {
+                        Image(systemName: "wand.and.stars")
+                            .font(.title2)
+                            .foregroundColor(brandAccent)
+                            .frame(width: 44, height: 44)
+                            .background(brandAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(isEN ? "Select a tool directly, then pick media" : "直接點擊功能，即刻挑選媒體處理")
+                                .font(.subheadline.bold())
+                            Text(isEN ? "Supports video jump to compressor after export" : "剪片及 Reels 匯出後支援一鍵跳轉壓縮")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
                     }
-                case .videoClip:
-                    VideoClipSheet(selectedVideos: videos, isEN: isEN) { newLocalId in
-                        activeFullScreenTool = nil
-                        onJumpToCompress?(newLocalId)
+                    .padding(14)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+                    )
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                        ToolCard(
+                            title: isEN ? "Video Studio" : "仿剪映剪片",
+                            subtitle: isEN ? "Multi-track, text, audio" : "多軌時間軸、字幕、音效",
+                            icon: "film.stack",
+                            color: brandAccent
+                        ) { launchPicker(tool: .clip, title: "揀選影片進入剪片工作台", type: .videos, max: 15) }
+
+                        ToolCard(
+                            title: isEN ? "Reels 9:16" : "Reels 快速模式",
+                            subtitle: isEN ? "Vertical auto-fit & sticker" : "直度自動適配、貼圖配樂",
+                            icon: "rectangle.portrait.on.rectangle.portrait.angled",
+                            color: .pink
+                        ) { launchPicker(tool: .reels, title: "揀選影片製作 9:16 Reels", type: .videos, max: 10) }
+
+                        ToolCard(
+                            title: isEN ? "Collage & Filters" : "拼圖 / IG 濾鏡",
+                            subtitle: isEN ? "Grid, 9-cut, PDF & color" : "九宮格切圖、復古濾鏡、PDF",
+                            icon: "square.grid.2x2.fill",
+                            color: .purple
+                        ) { launchPicker(tool: .collage, title: "揀選相片進入拼圖修色", type: .images, max: 15) }
+
+                        ToolCard(
+                            title: isEN ? "Cangjie 5" : "倉頡五代學習",
+                            subtitle: isEN ? "Stroke SVG, lookup & quiz" : "筆劃動畫、拆碼查詢、測驗",
+                            icon: "character.book.closed.fill.zh",
+                            color: .orange
+                        ) { showCangjie = true }
                     }
-                }
-            }
-            .sheet(item: $activeSheetTool) { tool in
-                Group {
-                    switch tool {
-                    case .collage: CollageAndColorSheet(selectedItems: vm.selectedItemsList, isEN: isEN)
-                    case .cangjie: CangjieSheet(isEN: isEN)
-                    case .notes: CodeNotesSheet(isEN: isEN)
-                    case .audio: AudioExtractSheet(video: videos.first, isEN: isEN)
-                    case .ocr: OCRScannerSheet(photo: photos.first, isEN: isEN)
-                    case .qr: QRGeneratorSheet(isEN: isEN)
-                    }
-                }
-                .presentationDragIndicator(.visible)
-            }
-        }
-    }
 
-    private var mediaPickerBanner: some View {
-        Button(action: onOpenBrowser) {
-            HStack(spacing: 12) {
-                Image(systemName: vm.selectedIDs.isEmpty ? "photo.badge.plus" : "checkmark.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(brandAccent)
-                    .frame(width: 40, height: 40)
-                    .background(brandAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(vm.selectedIDs.isEmpty ? (isEN ? "Pick Media First" : "尚未挑選相片或影片") : (isEN ? "\(vm.selectedIDs.count) Selected" : "已挑選 \(vm.selectedIDs.count) 個項目"))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                    Text(isEN ? "\(photos.count) Photos · \(videos.count) Videos" : "\(photos.count) 張相 · \(videos.count) 段片（點擊重選）")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .liquidGlassCard(cornerRadius: 18, interactive: true)
-        }
-        .buttonStyle(LiquidSpringButtonStyle())
-    }
-
-    private var reelsSpotlightBanner: some View {
-        Button { activeFullScreenTool = .reels } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "film.stack")
-                    .font(.title3.bold())
-                    .foregroundStyle(auroraSecondary)
-                    .frame(width: 38, height: 38)
-                    .background(auroraSecondary.opacity(0.16), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(isEN ? "IG Reels / Story Studio" : "極速 Reels / Story 模式")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.primary)
-                    Text(isEN ? "9:16 vertical edit · 12 IG filters" : "9:16 直度剪輯 · 內建 12 款 IG 電影濾鏡")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(14)
-            .liquidGlassCard(cornerRadius: 18, interactive: true)
-        }
-        .buttonStyle(LiquidSpringButtonStyle())
-    }
-
-    private var mediaToolsGrid: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(isEN ? "Media Processing" : "影像處理")
-                .font(.caption.bold())
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
-
-            LazyVGrid(columns: cols, spacing: 12) {
-                ToolCard(
-                    title: isEN ? "Collage & PDF" : "拼圖 & PDF",
-                    subtitle: isEN ? "Grid & export" : "多圖排版匯出",
-                    icon: "rectangle.grid.2x2.fill",
-                    disabled: false
-                ) { activeSheetTool = .collage }
-
-                ToolCard(
-                    title: isEN ? "Video Studio" : "極速剪片",
-                    subtitle: videos.isEmpty ? (isEN ? "Select video" : "需先選影片") : "\(videos.count) 段就緒",
-                    icon: "scissors",
-                    disabled: videos.isEmpty
-                ) { activeFullScreenTool = .videoClip }
-
-                ToolCard(
-                    title: isEN ? "Extract M4A" : "提取純音訊",
-                    subtitle: videos.isEmpty ? (isEN ? "Select video" : "需先選影片") : "無損 M4A",
-                    icon: "waveform",
-                    disabled: videos.isEmpty
-                ) { activeSheetTool = .audio }
-
-                ToolCard(
-                    title: isEN ? "Offline OCR" : "離線掃字",
-                    subtitle: photos.isEmpty ? (isEN ? "Select photo" : "需先選相片") : "辨識相中文字",
-                    icon: "text.viewfinder",
-                    disabled: photos.isEmpty
-                ) { activeSheetTool = .ocr }
-            }
-        }
-    }
-
-    private var utilityRowsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                    showMoreUtilities.toggle()
-                }
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "ellipsis.circle.fill")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(brandAccent)
-                        .frame(width: 30, height: 30)
-                        .background(brandAccent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(isEN ? "More Offline Utilities" : "更多本地隨身小工具")
-                            .font(.subheadline.bold())
-                            .foregroundStyle(.primary)
-                        Text(isEN ? "Cangjie · Code Notes · QR Code" : "倉頡五代字典 · 代碼筆記 · QR 生成器")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: showMoreUtilities ? "chevron.up" : "chevron.down")
-                        .font(.caption.bold())
-                        .foregroundStyle(.secondary)
-                }
-                .padding(12)
-                .liquidGlassCard(cornerRadius: 16, interactive: true)
-            }
-            .buttonStyle(LiquidSpringButtonStyle())
-
-            if showMoreUtilities {
-                VStack(spacing: 10) {
-                    ToolRow(title: isEN ? "Cangjie / Sucheng" : "倉頡 / 速成拆碼字典", icon: "keyboard.fill") {
-                        activeSheetTool = .cangjie
-                    }
-                    ToolRow(title: isEN ? "Code Notes" : "純文字與代碼筆記本", icon: "chevron.left.forwardslash.chevron.right") {
-                        activeSheetTool = .notes
-                    }
-                    ToolRow(title: isEN ? "QR Generator" : "高清 QR Code 生成器", icon: "qrcode") {
-                        activeSheetTool = .qr
-                    }
-                }
-                .transition(.opacity.combined(with: .move(edge: .top)))
-            }
-        }
-    }
-}
-
-struct ToolCard: View {
-    @Environment(\.colorScheme) private var scheme
-    let title: String
-    let subtitle: String
-    let icon: String
-    let disabled: Bool
-    let action: () -> Void
-
-    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 8) {
-                Image(systemName: icon)
-                    .font(.title3.bold())
-                    .foregroundStyle(disabled ? Color.secondary : brandAccent)
-                    .frame(width: 38, height: 38)
-                    .background(disabled ? Color.secondary.opacity(0.14) : brandAccent.opacity(0.15))
-                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.subheadline.bold())
-                        .foregroundStyle(disabled ? Color.primary.opacity(0.55) : Color.primary)
-                    Text(subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(disabled ? brandAccent.opacity(0.85) : Color.secondary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlassCard(cornerRadius: 18, interactive: !disabled)
-        }
-        .buttonStyle(LiquidSpringButtonStyle())
-        .disabled(disabled)
-    }
-}
-
-struct ToolRow: View {
-    @Environment(\.colorScheme) private var scheme
-    let title: String
-    let icon: String
-    let action: () -> Void
-
-    private var brandAccent: Color { AppThemeTokens.brandAccent(for: scheme) }
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(brandAccent)
-                    .frame(width: 34, height: 34)
-                    .background(brandAccent.opacity(0.14))
-                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                Text(title)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .liquidGlassCard(cornerRadius: 16, interactive: true)
-        }
-        .buttonStyle(LiquidSpringButtonStyle())
-    }
-}
-
-struct AudioExtractSheet: View {
-    @Environment(\.colorScheme) private var scheme
-    let video: MediaItem?, isEN: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = "Extracted_Audio"
-    @State private var status = ""
-    @State private var isSuccess = false
-    @State private var url: URL?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField(isEN ? "Filename" : "輸入音訊檔名", text: $name)
-                Button(isEN ? "Extract .m4a" : "開始提取無損 .m4a") {
-                    guard let v = video else { return }
-                    isSuccess = false
-                    status = isEN ? "Extracting..." : "正在提取..."
-                    Task {
-                        let res = await MediaToolsEngine.extractAudioM4A(from: v.asset, outputName: name)
-                        await MainActor.run {
-                            url = res
-                            isSuccess = (res != nil)
-                            status = res != nil ? (isEN ? "Saved to Files App" : "已存至檔案 App") : (isEN ? "Extraction failed" : "提取失敗")
+                    VStack(spacing: 10) {
+                        ToolRow(title: isEN ? "Extract Audio (M4A)" : "提取影片音軌 (M4A)", subtitle: isEN ? "Save lossless audio to Files" : "無損抽離背景音樂存至檔案", icon: "waveform", color: .teal) {
+                            launchPicker(tool: .audio, title: "揀選影片提取音軌", type: .videos, max: 1)
+                        }
+                        ToolRow(title: isEN ? "Offline OCR Text" : "離線 OCR 掃描文字", subtitle: isEN ? "Recognize Chinese & English" : "本機識別繁簡英圖片文字", icon: "text.viewfinder", color: .indigo) {
+                            launchPicker(tool: .ocr, title: "揀選圖片識別文字", type: .images, max: 1)
+                        }
+                        ToolRow(title: isEN ? "QR Code Studio" : "QR Code 生成器", subtitle: isEN ? "Custom color & save to Photos" : "自訂顏色與尺寸並存至相簿", icon: "qrcode", color: .mint) {
+                            activeTool = .qr
+                        }
+                        ToolRow(title: isEN ? "Code & Text Notes" : "代碼與文字筆記本", subtitle: isEN ? "Find/replace & export .swift/.txt" : "支援尋找取代與檔案匯出", icon: "chevron.left.forwardslash.chevron.right", color: .cyan) {
+                            showCodeNotes = true
                         }
                     }
                 }
-                .foregroundStyle(AppThemeTokens.brandAccent(for: scheme))
-                if !status.isEmpty {
-                    Label(status, systemImage: isSuccess ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .font(.caption)
-                        .foregroundStyle(isSuccess ? AppThemeTokens.signalSuccess(for: scheme) : AppThemeTokens.signalDestructive(for: scheme))
-                }
-                if let u = url { ShareLink(item: u) }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
             }
-            .navigationTitle(isEN ? "Extract Audio" : "提取純音訊")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isEN ? "Close" : "關閉") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isEN ? "Done" : "完成") { dismiss() }
+            .background {
+                if reduceMotion {
+                    Color(.systemGroupedBackground).ignoresSafeArea()
+                } else {
+                    LiquidAmbientBackground()
                 }
             }
+            .navigationTitle(isEN ? "Toolbox" : "百寶箱")
+            .sheet(isPresented: $showPicker, onDismiss: {
+                if !pendingItems.isEmpty, let t = pendingTool {
+                    activeTool = t
+                }
+            }) {
+                MediaBrowserSheet(
+                    title: pickerTitle,
+                    mediaFilter: pickerMediaType,
+                    maxSelection: pickerMaxCount,
+                    isEN: isEN
+                ) { items in
+                    pendingItems = items
+                }
+            }
+            .fullScreenCover(item: $activeTool) { tool in
+                switch tool {
+                case .clip:
+                    VideoClipSheet(selectedItems: pendingItems, isEN: isEN) { newLocalId in
+                        activeTool = nil
+                        onJumpToCompress?(newLocalId)
+                    }
+                case .reels:
+                    ReelsEditorSheet(selectedItems: pendingItems, isEN: isEN) { newLocalId in
+                        activeTool = nil
+                        onJumpToCompress?(newLocalId)
+                    }
+                case .collage:
+                    CollageAndColorSheet(selectedItems: pendingItems, isEN: isEN)
+                case .audio:
+                    AudioExtractSheet(selectedItems: pendingItems, isEN: isEN)
+                case .ocr:
+                    OCRScannerSheet(selectedItems: pendingItems, isEN: isEN)
+                case .qr:
+                    QRGeneratorSheet(isEN: isEN)
+                }
+            }
+            .fullScreenCover(isPresented: $showCangjie) { CangjieSheet(isEN: isEN) }
+            .fullScreenCover(isPresented: $showCodeNotes) { CodeNotesSheet(isEN: isEN) }
         }
+    }
+
+    private func launchPicker(tool: ToolType, title: String, type: PickerMediaFilter, max: Int) {
+        pendingItems = []
+        pendingTool = tool
+        pickerTitle = title
+        pickerMediaType = type
+        pickerMaxCount = max
+        showPicker = true
     }
 }
 
-struct OCRScannerSheet: View {
-    @Environment(\.colorScheme) private var scheme
-    let photo: MediaItem?, isEN: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var copied = false
+private struct ToolCard: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
 
     var body: some View {
-        NavigationStack {
-            VStack {
-                TextEditor(text: $text)
-                    .scrollContentBackground(.hidden)
-                    .padding(10)
-                    .liquidGlassCard(cornerRadius: 14, interactive: false)
-                    .padding()
-                Button {
-                    UIPasteboard.general.string = text
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
-                } label: {
-                    Label(copied ? (isEN ? "Copied" : "已複製") : (isEN ? "Copy Text" : "一鍵複製文字"), systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.headline)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(AppThemeTokens.brandAccent(for: scheme))
-                .padding(.bottom)
-            }
-            .navigationTitle(isEN ? "Offline OCR" : "離線掃字")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isEN ? "Close" : "關閉") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isEN ? "Done" : "完成") { dismiss() }
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: icon)
+                    .font(.title2.bold())
+                    .foregroundColor(color)
+                    .frame(width: 44, height: 44)
+                    .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+                    Text(subtitle).font(.caption2).foregroundColor(.secondary).lineLimit(2)
                 }
             }
-            .onAppear {
-                guard let p = photo else { return }
-                Task {
-                    if let img = await CollageAndColorEngine.loadImages(from: [p]).first {
-                        let res = await MediaToolsEngine.recognizeText(from: img)
-                        await MainActor.run { text = res.isEmpty ? (isEN ? "(No text detected)" : "（未偵測到文字）") : res }
-                    }
-                }
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+            )
         }
+        .buttonStyle(LiquidSpringButtonStyle())
     }
 }
 
-struct QRGeneratorSheet: View {
-    @Environment(\.colorScheme) private var scheme
-    let isEN: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var input = "MyPhotoCompressor"
-    @State private var saved = false
+private struct ToolRow: View {
+    let title: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
 
     var body: some View {
-        NavigationStack {
-            Form {
-                TextField(isEN ? "URL or Text" : "輸入網址或文字", text: $input)
-                if let img = MediaToolsEngine.generateQRCode(from: input) {
-                    HStack { Spacer(); Image(uiImage: img).interpolation(.none).resizable().frame(width: 180, height: 180); Spacer() }
-                    Button {
-                        PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: img) }
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        saved = true
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { saved = false }
-                    } label: {
-                        Label(saved ? (isEN ? "Saved to Photos" : "已儲存至相片") : (isEN ? "Save to Photos" : "儲存至相片 App"), systemImage: saved ? "checkmark.circle.fill" : "square.and.arrow.down")
-                    }
-                    .foregroundStyle(AppThemeTokens.brandAccent(for: scheme))
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.headline)
+                    .foregroundColor(color)
+                    .frame(width: 40, height: 40)
+                    .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.subheadline.bold()).foregroundColor(.primary)
+                    Text(subtitle).font(.caption).foregroundColor(.secondary)
                 }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundColor(.secondary)
             }
-            .navigationTitle("QR Code")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(isEN ? "Close" : "關閉") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isEN ? "Done" : "完成") { dismiss() }
-                }
-            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+            )
         }
+        .buttonStyle(LiquidSpringButtonStyle())
     }
 }
