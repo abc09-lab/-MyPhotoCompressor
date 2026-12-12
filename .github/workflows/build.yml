@@ -40,7 +40,6 @@ jobs:
               sys.exit(1)
           print("✅ 100% 純本地離線與語法結構審計通過")
           EOF
-          '
 
       - name: Generate AppIcon from icon.png
         run: |
@@ -89,7 +88,7 @@ jobs:
           mkdir -p Resources
           URL=$(printf "https://%s/%s/%s.git" "github.com" "skishore" "makemeahanzi")
           git clone --depth=1 "$URL" /tmp/hanzi
-          python3 -c '
+          python3 - << 'EOF'
           import json
           out = {}
           with open("/tmp/hanzi/graphics.txt", "r", encoding="utf-8") as f:
@@ -101,7 +100,7 @@ jobs:
                       out[ch] = obj.get("strokes", [])
           with open("Resources/hanzi_strokes.json", "w", encoding="utf-8") as w:
               json.dump(out, w, ensure_ascii=False, separators=(",", ":"))
-          '
+          EOF
 
       - name: Generate Xcode Project & Sync Build Number
         run: |
