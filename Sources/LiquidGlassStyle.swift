@@ -85,7 +85,7 @@ struct LiquidAmbientBackground: View {
         }
     }
 }
-// MARK: - 2. 內容層通透卡片與功能層懸浮玻璃修飾器（Apple HIG 兩層架構分離）
+// MARK: - 2. 內容層通透卡片與功能層懸浮玻璃修飾器（強化鏡面高光折射）
 struct LiquidGlassCardModifier: ViewModifier {
     let cornerRadius: CGFloat
     let interactive: Bool
@@ -100,8 +100,8 @@ struct LiquidGlassCardModifier: ViewModifier {
             : AnyShapeStyle(
                 LinearGradient(
                     colors: scheme == .dark
-                        ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
-                        : [Color.black.opacity(0.08), Color.black.opacity(0.03)],
+                        ? [Color.white.opacity(0.28), Color.white.opacity(0.08), Color.white.opacity(0.03)]
+                        : [Color.white.opacity(0.95), Color.black.opacity(0.06)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -115,15 +115,18 @@ struct LiquidGlassCardModifier: ViewModifier {
                     shape
                         .fill(.ultraThinMaterial)
                         .overlay(
-                            shape.fill(
-                                scheme == .dark
-                                    ? Color.white.opacity(interactive ? 0.055 : 0.03)
-                                    : Color.white.opacity(0.65)
+                            LinearGradient(
+                                colors: scheme == .dark
+                                    ? [Color.white.opacity(interactive ? 0.10 : 0.06), Color.white.opacity(0.01)]
+                                    : [Color.white.opacity(0.75), Color.white.opacity(0.45)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
+                            .clipShape(shape)
                         )
                 }
             }
-            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.65))
+            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.8))
     }
 }
 
@@ -139,8 +142,8 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
             : AnyShapeStyle(
                 LinearGradient(
                     colors: scheme == .dark
-                        ? [Color.white.opacity(0.28), Color.white.opacity(0.08)]
-                        : [Color.black.opacity(0.12), Color.black.opacity(0.04)],
+                        ? [Color.white.opacity(0.36), Color.white.opacity(0.08)]
+                        : [Color.white.opacity(0.95), Color.black.opacity(0.08)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -154,16 +157,19 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                     Capsule()
                         .fill(.thinMaterial)
                         .overlay(
-                            Capsule().fill(
-                                scheme == .dark
-                                    ? Color.white.opacity(interactive ? 0.08 : 0.04)
-                                    : Color.white.opacity(0.72)
+                            LinearGradient(
+                                colors: scheme == .dark
+                                    ? [Color.white.opacity(interactive ? 0.13 : 0.07), Color.white.opacity(0.02)]
+                                    : [Color.white.opacity(0.85), Color.white.opacity(0.55)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
+                            .clipShape(Capsule())
                         )
                 }
             }
-            .overlay(Capsule().stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.75))
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 10, x: 0, y: 4)
+            .overlay(Capsule().stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.85))
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.30 : 0.07), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -275,8 +281,8 @@ struct LiquidFloatingDockModifier: ViewModifier {
             : AnyShapeStyle(
                 LinearGradient(
                     colors: scheme == .dark
-                        ? [Color.white.opacity(0.32), Color.white.opacity(0.08)]
-                        : [Color.white.opacity(0.9), Color.black.opacity(0.08)],
+                        ? [Color.white.opacity(0.42), Color.white.opacity(0.10), Color.white.opacity(0.04)]
+                        : [Color.white.opacity(0.95), Color.black.opacity(0.08)],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
@@ -290,20 +296,71 @@ struct LiquidFloatingDockModifier: ViewModifier {
                     shape
                         .fill(.regularMaterial)
                         .overlay(
-                            shape.fill(
-                                scheme == .dark
-                                    ? Color.white.opacity(0.06)
-                                    : Color.white.opacity(0.55)
+                            LinearGradient(
+                                colors: scheme == .dark
+                                    ? [Color.white.opacity(0.12), Color.white.opacity(0.02)]
+                                    : [Color.white.opacity(0.70), Color.white.opacity(0.45)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
                             )
+                            .clipShape(shape)
                         )
                 }
             }
-            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.85))
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.10), radius: 18, x: 0, y: 8)
+            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.95))
+            .shadow(color: Color.black.opacity(scheme == .dark ? 0.42 : 0.12), radius: 20, x: 0, y: 10)
     }
 }
 
-// MARK: - 6. View 快捷擴展
+// MARK: - 6. 晶瑩高光玻璃主按鈕（取代死板實心方塊，保留透光折射與柔和光暈）
+struct LiquidGlassProminentButtonStyle: ButtonStyle {
+    let accent: Color
+    let isDisabled: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        configuration.label
+            .background {
+                if isDisabled {
+                    shape.fill(Color.secondary.opacity(0.22))
+                } else if reduceTransparency {
+                    shape.fill(accent)
+                } else {
+                    shape
+                        .fill(
+                            LinearGradient(
+                                colors: [accent.opacity(0.88), accent.opacity(0.68)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.35), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                            .clipShape(shape)
+                        )
+                }
+            }
+            .overlay(
+                shape.stroke(
+                    isDisabled
+                        ? Color.white.opacity(0.08)
+                        : Color.white.opacity(0.45),
+                    lineWidth: 0.9
+                )
+            )
+            .shadow(color: isDisabled ? .clear : accent.opacity(0.35), radius: 10, x: 0, y: 4)
+            .scaleEffect(configuration.isPressed && !isDisabled ? 0.97 : 1.0)
+            .animation(reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 7. View 快捷擴展
 extension View {
     func liquidGlassCard(cornerRadius: CGFloat = 18, interactive: Bool = false) -> some View {
         modifier(LiquidGlassCardModifier(cornerRadius: cornerRadius, interactive: interactive))

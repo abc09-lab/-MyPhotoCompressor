@@ -125,11 +125,9 @@ struct ArchiveCenterView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 14)
-                .background(selectedItems.isEmpty ? Color.secondary.opacity(0.26) : brandAccent)
                 .foregroundStyle(selectedItems.isEmpty ? Color.secondary : Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            .buttonStyle(LiquidSpringButtonStyle())
+            .buttonStyle(LiquidGlassProminentButtonStyle(accent: brandAccent, isDisabled: selectedItems.isEmpty || isWorking))
             .disabled(selectedItems.isEmpty || isWorking)
 
             if let url = shareURL {

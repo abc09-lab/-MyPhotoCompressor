@@ -432,12 +432,11 @@ struct ContentView: View {
                         Text(vm.isProcessing ? t.processingBtn : t.startBtn(vm.selectedIDs.count))
                             .font(.headline).monospacedDigit()
                     }
-                    .frame(maxWidth: .infinity).padding(.vertical, 14)
-                    .background(vm.selectedIDs.isEmpty ? Color.secondary.opacity(0.28) : brandAccent)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
                     .foregroundStyle(vm.selectedIDs.isEmpty ? Color.secondary : Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
                 }
-                .buttonStyle(LiquidSpringButtonStyle())
+                .buttonStyle(LiquidGlassProminentButtonStyle(accent: brandAccent, isDisabled: vm.selectedIDs.isEmpty || vm.isProcessing))
                 .disabled(vm.selectedIDs.isEmpty || vm.isProcessing)
             }
         }
