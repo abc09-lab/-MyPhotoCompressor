@@ -1,5 +1,4 @@
 import SwiftUI
-
 struct CapCutTimelineView: View {
     @Binding var segments: [VideoClipSegment]
     @Binding var subtitles: [SubtitleOverlayItem]
@@ -21,7 +20,6 @@ struct CapCutTimelineView: View {
     let onCommitEditLive: () -> Void
     let onCommitEditEnd: () -> Void
     
-    @State private var scrollOffsetX: CGFloat = 0
     @State private var showDragTimeTip: Bool = false
     @State private var dragTipSec: Double = 0
     @State private var baseZoom: CGFloat = 1.0
@@ -35,8 +33,6 @@ struct CapCutTimelineView: View {
     
     private var pxPerSec: CGFloat { 42 * zoomScale }
     private let snapThresholdSec: Double = 0.12
-    private let autoScrollEdge: CGFloat = 60
-    private let autoScrollSpeed: CGFloat = 2.5
     
     @ViewBuilder
     private func thumbnailStrip(for seg: VideoClipSegment, totalWidth: CGFloat) -> some View {
@@ -62,185 +58,186 @@ struct CapCutTimelineView: View {
         let playheadX = CGFloat(min(dur, max(0, currentTime))) * pxPerSec
         let tickStep = dur > 120 ? 10 : (dur > 40 ? 5 : 2)
         
-        ScrollView(.horizontal, showsIndicators: true) {
-            ZStack(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 0) {
-                        ForEach(0...Int(dur / Double(tickStep)), id: \.self) { step in
-                            Text("\(step * tickStep)s")
-                                .font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(.gray)
-                                .frame(width: pxPerSec * CGFloat(tickStep), alignment: .leading)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: true) {
+                ZStack(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 0) {
+                            ForEach(0...Int(dur / Double(tickStep)), id: \.self) { step in
+                                Text("\(step * tickStep)s")
+                                    .font(.system(size: 9, design: .monospaced))
+                                    .foregroundColor(.gray)
+                                    .frame(width: pxPerSec * CGFloat(tickStep), alignment: .leading)
+                            }
                         }
-                    }
-                    .frame(height: 12)
-                    
-                    HStack(spacing: 0) {
-                        ForEach(Array($segments.enumerated()), id: \.element.id) { idx, $seg in
-                            let segW = max(12, CGFloat(seg.duration) * pxPerSec)
-                            let isSel = selectedSegIdx == idx
-                            ZStack(alignment: .trailing) {
-                                thumbnailStrip(for: seg, totalWidth: segW)
-                                    .frame(width: segW, height: 42)
-                                    .cornerRadius(6)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        selectedSegIdx = idx; selectedSubID = nil; selectedMosaicID = nil; selectedAudioID = nil
-                                    }
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSel ? Color.yellow : Color.white.opacity(0.18), lineWidth: isSel ? 2 : 0.8))
-                                    .overlay(alignment: .leading) {
-                                        if isSel {
-                                            Capsule().fill(Color.yellow).frame(width: 12, height: 34)
-                                                .overlay(Text("‹").font(.caption2.bold()).foregroundColor(.black))
-                                                .offset(x: -5)
-                                                .highPriorityGesture(DragGesture(minimumDistance: 0)
-                                                    .onChanged { v in
-                                                        if dragInitialDouble == nil { dragInitialDouble = seg.trimStart }
-                                                        showDragTimeTip = true; showGuideLine = true
-                                                        let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
-                                                        seg.trimStart = max(0, min(seg.trimEnd - 0.3, dragInitialDouble! + delta))
-                                                        dragTipSec = seg.trimStart; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                                        // BatchA：拖動左手柄同步跳到片段開頭時間
-                                                        let segStartOnTimeline = segments.prefix(idx).reduce(0.0) { $0 + $1.duration }
-                                                        currentTime = segStartOnTimeline
-                                                        onScrub(segStartOnTimeline)
-                                                        onCommitEditLive()
-                                                    }
-                                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .frame(height: 12)
+                        
+                        HStack(spacing: 0) {
+                            ForEach(Array($segments.enumerated()), id: \.element.id) { idx, $seg in
+                                let segW = max(12, CGFloat(seg.duration) * pxPerSec)
+                                let isSel = selectedSegIdx == idx
+                                ZStack(alignment: .trailing) {
+                                    thumbnailStrip(for: seg, totalWidth: segW)
+                                        .frame(width: segW, height: 42)
+                                        .cornerRadius(6)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture {
+                                            selectedSegIdx = idx; selectedSubID = nil; selectedMosaicID = nil; selectedAudioID = nil
                                         }
-                                    }
-                                    .overlay(alignment: .trailing) {
-                                        if isSel {
-                                            Capsule().fill(Color.yellow).frame(width: 12, height: 34)
-                                                .overlay(Text("›").font(.caption2.bold()).foregroundColor(.black))
-                                                .offset(x: 5)
-                                                .highPriorityGesture(DragGesture(minimumDistance: 0)
-                                                    .onChanged { v in
-                                                        if dragInitialDouble == nil { dragInitialDouble = seg.trimEnd }
-                                                        showDragTimeTip = true; showGuideLine = true
-                                                        let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
-                                                        seg.trimEnd = max(seg.trimStart + 0.3, min(seg.maxAssetDuration, dragInitialDouble! + delta))
-                                                        dragTipSec = seg.trimEnd; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                                        // BatchA：拖動右手柄同步跳到片段結尾時間
-                                                        let segEndOnTimeline = segments.prefix(idx + 1).reduce(0.0) { $0 + $1.duration }
-                                                        currentTime = segEndOnTimeline
-                                                        onScrub(segEndOnTimeline)
-                                                        onCommitEditLive()
-                                                    }
-                                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
-                                        }
-                                    }
-                                    .shadow(color: isSel ? .yellow.opacity(0.45) : .clear, radius: 5)
-                                
-                                if idx < segments.count - 1 {
-                                    Menu {
-                                        ForEach(ClipTransitionType.allCases, id: \.self) { t in
-                                            Button { onSelectTransition(idx, t) } label: {
-                                                HStack { Text(t.rawValue); if seg.transitionNext == t { Image(systemName: "checkmark") } }
+                                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(isSel ? Color.yellow : Color.white.opacity(0.18), lineWidth: isSel ? 2 : 0.8))
+                                        .overlay(alignment: .leading) {
+                                            if isSel {
+                                                Capsule().fill(Color.yellow).frame(width: 12, height: 34)
+                                                    .overlay(Text("‹").font(.caption2.bold()).foregroundColor(.black))
+                                                    .offset(x: -5)
+                                                    .highPriorityGesture(DragGesture(minimumDistance: 0)
+                                                        .onChanged { v in
+                                                            if dragInitialDouble == nil { dragInitialDouble = seg.trimStart }
+                                                            showDragTimeTip = true; showGuideLine = true
+                                                            let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
+                                                            seg.trimStart = max(0, min(seg.trimEnd - 0.3, dragInitialDouble! + delta))
+                                                            dragTipSec = seg.trimStart; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                                            // BatchA：拖動左手柄同步跳到片段開頭時間
+                                                            let segStartOnTimeline = segments.prefix(idx).reduce(0.0) { $0 + $1.duration }
+                                                            currentTime = segStartOnTimeline
+                                                            onScrub(segStartOnTimeline)
+                                                            onCommitEditLive()
+                                                        }
+                                                        .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
                                             }
                                         }
-                                    } label: {
-                                        if seg.transitionNext == .none {
-                                            Circle().fill(Color.black.opacity(0.85)).frame(width: 24, height: 24)
-                                                .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.2))
-                                                .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundColor(.white))
-                                        } else {
-                                            Text(seg.transitionNext.rawValue).font(.system(size: 10, weight: .bold)).foregroundColor(.black)
-                                                .padding(.horizontal, 7).padding(.vertical, 4).background(Color.cyan).clipShape(Capsule())
+                                        .overlay(alignment: .trailing) {
+                                            if isSel {
+                                                Capsule().fill(Color.yellow).frame(width: 12, height: 34)
+                                                    .overlay(Text("›").font(.caption2.bold()).foregroundColor(.black))
+                                                    .offset(x: 5)
+                                                    .highPriorityGesture(DragGesture(minimumDistance: 0)
+                                                        .onChanged { v in
+                                                            if dragInitialDouble == nil { dragInitialDouble = seg.trimEnd }
+                                                            showDragTimeTip = true; showGuideLine = true
+                                                            let delta = Double(v.translation.width) / Double(pxPerSec) * seg.speed
+                                                            seg.trimEnd = max(seg.trimStart + 0.3, min(seg.maxAssetDuration, dragInitialDouble! + delta))
+                                                            dragTipSec = seg.trimEnd; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                                                            // BatchA：拖動右手柄同步跳到片段結尾時間
+                                                            let segEndOnTimeline = segments.prefix(idx + 1).reduce(0.0) { $0 + $1.duration }
+                                                            currentTime = segEndOnTimeline
+                                                            onScrub(segEndOnTimeline)
+                                                            onCommitEditLive()
+                                                        }
+                                                        .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                                            }
                                         }
+                                        .shadow(color: isSel ? .yellow.opacity(0.45) : .clear, radius: 5)
+                                    
+                                    if idx < segments.count - 1 {
+                                        Menu {
+                                            ForEach(ClipTransitionType.allCases, id: \.self) { t in
+                                                Button { onSelectTransition(idx, t) } label: {
+                                                    HStack { Text(t.rawValue); if seg.transitionNext == t { Image(systemName: "checkmark") } }
+                                                }
+                                            }
+                                        } label: {
+                                            if seg.transitionNext == .none {
+                                                Circle().fill(Color.black.opacity(0.85)).frame(width: 24, height: 24)
+                                                    .overlay(Circle().stroke(Color.white.opacity(0.65), lineWidth: 1.2))
+                                                    .overlay(Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundColor(.white))
+                                            } else {
+                                                Text(seg.transitionNext.rawValue).font(.system(size: 10, weight: .bold)).foregroundColor(.black)
+                                                    .padding(.horizontal, 7).padding(.vertical, 4).background(Color.cyan).clipShape(Capsule())
+                                            }
+                                        }
+                                        .frame(width: 28, height: 28).contentShape(Circle()).offset(x: 14)
+                                        .zIndex(Double(segments.count - idx))
                                     }
-                                    .frame(width: 28, height: 28).contentShape(Circle()).offset(x: 14)
-                                    .zIndex(Double(segments.count - idx))
                                 }
                             }
                         }
+                        subtitleTrackRow(dur: dur)
+                        mosaicTrackRow(dur: dur)
+                        audioTrackRow(dur: dur)
                     }
-                    subtitleTrackRow(dur: dur)
-                    mosaicTrackRow(dur: dur)
-                    audioTrackRow(dur: dur)
-                }
-                .padding(.top, 14)
-                .padding(.trailing, 40)
-                
-                if showGuideLine {
-                    Rectangle()
-                        .fill(Color.gray.opacity(0.4))
-                        .frame(width: 1, height: 180)
-                        .offset(x: guideLineX)
-                }
-                
-                VStack(spacing: 0) {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 14, height: 14)
-                    Rectangle()
-                        .fill(Color.red)
-                        .frame(width: 2.5, height: 140)
-                }
-                .offset(x: max(0, playheadX - 7))
-                .highPriorityGesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { val in
-                            showDragTimeTip = true
-                            showGuideLine = true
-                            dragTipSec = Double(max(0, min(trackW, val.location.x)) / max(1, pxPerSec))
-                            var rawSec = dragTipSec
-                            
-                            var snapPoints: [Double] = [0.0]
-                            var acc = 0.0
-                            for s in segments {
-                                acc += s.duration
-                                snapPoints.append(acc)
-                            }
-                            snapPoints += subtitles.flatMap { [$0.startSec, $0.endSec] }
-                            snapPoints += mosaics.flatMap { [$0.startSec, $0.endSec] }
-                            snapPoints += audioTracks.flatMap { [$0.startSec, $0.startSec + $0.durationSec] }
-                            
-                            for pt in snapPoints {
-                                if abs(rawSec - pt) < snapThresholdSec {
-                                    rawSec = pt
-                                    UIImpactFeedbackGenerator().impactOccurred()
-                                    dragTipSec = rawSec
-                                    break
+                    .padding(.top, 14)
+                    .padding(.trailing, 40)
+                    
+                    if showGuideLine {
+                        Rectangle()
+                            .fill(Color.gray.opacity(0.4))
+                            .frame(width: 1, height: 180)
+                            .offset(x: guideLineX)
+                    }
+                    
+                    VStack(spacing: 0) {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 14, height: 14)
+                        Rectangle()
+                            .fill(Color.red)
+                            .frame(width: 2.5, height: 140)
+                    }
+                    .offset(x: max(0, playheadX - 7))
+                    .id("playheadAnchor")
+                    .highPriorityGesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { val in
+                                showDragTimeTip = true
+                                showGuideLine = true
+                                dragTipSec = Double(max(0, min(trackW, val.location.x)) / max(1, pxPerSec))
+                                var rawSec = dragTipSec
+                                
+                                var snapPoints: [Double] = [0.0]
+                                var acc = 0.0
+                                for s in segments {
+                                    acc += s.duration
+                                    snapPoints.append(acc)
+                                }
+                                snapPoints += subtitles.flatMap { [$0.startSec, $0.endSec] }
+                                snapPoints += mosaics.flatMap { [$0.startSec, $0.endSec] }
+                                snapPoints += audioTracks.flatMap { [$0.startSec, $0.startSec + $0.durationSec] }
+                                
+                                for pt in snapPoints {
+                                    if abs(rawSec - pt) < snapThresholdSec {
+                                        rawSec = pt
+                                        UIImpactFeedbackGenerator().impactOccurred()
+                                        dragTipSec = rawSec
+                                        break
+                                    }
+                                }
+                                
+                                currentTime = rawSec
+                                onScrub(rawSec)
+                                guideLineX = CGFloat(rawSec) * pxPerSec
+                                
+                                let secRatio = rawSec / max(0.2, dur)
+                                withAnimation(.linear(duration: 0.08)) {
+                                    proxy.scrollTo("playheadAnchor", anchor: UnitPoint(x: min(0.85, max(0.15, secRatio)), y: 0.5))
                                 }
                             }
-                            
-                            currentTime = rawSec
-                            onScrub(rawSec)
-                            guideLineX = CGFloat(rawSec) * pxPerSec
-                            
-                            let locX = val.location.x
-                            if locX < autoScrollEdge {
-                                scrollOffsetX -= autoScrollSpeed
-                            } else if locX > contentW - autoScrollEdge {
-                                scrollOffsetX += autoScrollSpeed
+                            .onEnded { _ in
+                                showDragTimeTip = false
+                                showGuideLine = false
                             }
-                        }
-                        .onEnded { _ in
-                            showDragTimeTip = false
-                            showGuideLine = false
-                        }
-                )
-                
-                if showDragTimeTip {
-                    Text(dragTipSec.fmtTimeString())
-                        .font(.caption.bold().monospacedDigit())
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .foregroundColor(.white)
-                        .background(Color.black.opacity(0.82), in: Capsule())
-                        .offset(x: playheadX, y: -32)
+                    )
+                    
+                    if showDragTimeTip {
+                        Text(dragTipSec.fmtTimeString())
+                            .font(.caption.bold().monospacedDigit())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .foregroundColor(.white)
+                            .background(Color.black.opacity(0.82), in: Capsule())
+                            .offset(x: playheadX, y: -32)
+                    }
+                }
+                .frame(width: contentW, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { loc in
+                    let sec = Double(max(0, min(trackW, loc.x)) / max(1, pxPerSec))
+                    currentTime = sec
+                    onScrub(sec)
                 }
             }
-            .frame(width: contentW, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { loc in
-                let sec = Double(max(0, min(trackW, loc.x)) / max(1, pxPerSec))
-                currentTime = sec
-                onScrub(sec)
-            }
+            .frame(height: 160)
         }
-        .frame(height: 160)
         .gesture(
             MagnificationGesture()
                 .onChanged { val in
@@ -272,26 +269,14 @@ struct CapCutTimelineView: View {
                 let isSel = selectedSubID == sub.id
                 HStack(spacing: 0) {
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width: 12, height: 24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil {
-                                            dragInitialDouble = sub.startSec
-                                        }
-                                        showDragTimeTip = true
-                                        showGuideLine = true
-                                        let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        sub.startSec = max(0, min(sub.endSec - 0.4, dragInitialDouble! + delta))
-                                        dragTipSec = sub.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in
-                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
-                                    }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil { dragInitialDouble = sub.startSec }
+                            showDragTimeTip = true; showGuideLine = true
+                            sub.startSec = max(0, min(sub.endSec - 0.4, dragInitialDouble! + Double(tx) / Double(pxPerSec)))
+                            dragTipSec = sub.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.leading, -8)
                     }
                     Text("T \(sub.text)")
                         .font(.system(size: 10, weight: .bold))
@@ -332,26 +317,14 @@ struct CapCutTimelineView: View {
                                 }
                         )
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width: 12, height: 24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil {
-                                            dragInitialDouble = sub.endSec
-                                        }
-                                        showDragTimeTip = true
-                                        showGuideLine = true
-                                        let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        sub.endSec = max(sub.startSec + 0.4, min(dur, dragInitialDouble! + delta))
-                                        dragTipSec = sub.endSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in
-                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
-                                    }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil { dragInitialDouble = sub.endSec }
+                            showDragTimeTip = true; showGuideLine = true
+                            sub.endSec = max(sub.startSec + 0.4, min(dur, dragInitialDouble! + Double(tx) / Double(pxPerSec)))
+                            dragTipSec = sub.endSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.trailing, -8)
                     }
                 }
                 .frame(width: w, height: 24)
@@ -378,21 +351,14 @@ struct CapCutTimelineView: View {
                 let isSel = selectedMosaicID == mos.id
                 HStack(spacing: 0) {
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width: 12, height: 24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil { dragInitialDouble = mos.startSec }
-                                        showDragTimeTip = true; showGuideLine = true
-                                        let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        mos.startSec = max(0, min(mos.endSec - 0.4, dragInitialDouble! + delta))
-                                        dragTipSec = mos.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil { dragInitialDouble = mos.startSec }
+                            showDragTimeTip = true; showGuideLine = true
+                            mos.startSec = max(0, min(mos.endSec - 0.4, dragInitialDouble! + Double(tx) / Double(pxPerSec)))
+                            dragTipSec = mos.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.leading, -8)
                     }
                     Text("◼ 馬賽克")
                         .font(.system(size: 10, weight: .bold))
@@ -422,21 +388,14 @@ struct CapCutTimelineView: View {
                                 .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
                         )
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width:12,height:24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance:0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil { dragInitialDouble = mos.endSec }
-                                        showDragTimeTip = true; showGuideLine = true
-                                        let delta = Double(v.translation.width)/Double(pxPerSec)
-                                        mos.endSec = max(mos.startSec+0.4, min(dur, dragInitialDouble!+delta))
-                                        dragTipSec = mos.endSec; guideLineX = CGFloat(dragTipSec)*pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil { dragInitialDouble = mos.endSec }
+                            showDragTimeTip = true; showGuideLine = true
+                            mos.endSec = max(mos.startSec+0.4, min(dur, dragInitialDouble!+Double(tx)/Double(pxPerSec)))
+                            dragTipSec = mos.endSec; guideLineX = CGFloat(dragTipSec)*pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.trailing, -8)
                     }
                 }
                 .frame(width:w,height:24)
@@ -459,28 +418,19 @@ struct CapCutTimelineView: View {
                 let isSel = selectedAudioID == aud.id
                 HStack(spacing: 0) {
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width: 12, height: 24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil {
-                                            dragInitialDouble = aud.startSec
-                                        }
-                                        showDragTimeTip = true
-                                        showGuideLine = true
-                                        let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        let newStart = max(0, min(aud.startSec + aud.durationSec - 0.5, dragInitialDouble! + delta))
-                                        aud.durationSec -= newStart - aud.startSec
-                                        aud.startSec = newStart
-                                        dragTipSec = aud.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in
-                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
-                                    }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil {
+                                dragInitialDouble = aud.startSec
+                            }
+                            showDragTimeTip = true
+                            showGuideLine = true
+                            let newStart = max(0, min(aud.startSec + aud.durationSec - 0.5, dragInitialDouble! + Double(tx) / Double(pxPerSec)))
+                            aud.durationSec -= newStart - aud.startSec
+                            aud.startSec = newStart
+                            dragTipSec = aud.startSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.leading, -8)
                     }
                     Text("🎵 \(aud.name)")
                         .font(.system(size: 10, weight: .bold))
@@ -507,31 +457,18 @@ struct CapCutTimelineView: View {
                                     dragTipSec = aud.startSec; guideLineX = CGFloat(aud.startSec) * pxPerSec
                                     onCommitEditLive()
                                 }
-                                .onEnded { _ in
-                                    dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
-                                }
+                                .onEnded { _ in dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() }
                         )
                     if isSel {
-                        Color.white
-                            .overlay(Text("⟷").font(.system(size: 8)))
-                            .frame(width: 12, height: 24)
-                            .highPriorityGesture(
-                                DragGesture(minimumDistance: 0)
-                                    .onChanged { v in
-                                        if dragInitialDouble == nil {
-                                            dragInitialDouble = aud.durationSec
-                                        }
-                                        showDragTimeTip = true
-                                        showGuideLine = true
-                                        let delta = Double(v.translation.width) / Double(pxPerSec)
-                                        aud.durationSec = max(0.5, min(dur - aud.startSec, dragInitialDouble! + delta))
-                                        dragTipSec = aud.startSec + aud.durationSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
-                                        onCommitEditLive()
-                                    }
-                                    .onEnded { _ in
-                                        dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd()
-                                    }
-                            )
+                        TimelineTrimHandle(onDrag: { tx in
+                            if dragInitialDouble == nil { dragInitialDouble = aud.durationSec }
+                            showDragTimeTip = true
+                            showGuideLine = true
+                            aud.durationSec = max(0.5, min(dur - aud.startSec, dragInitialDouble! + Double(tx) / Double(pxPerSec)))
+                            dragTipSec = aud.startSec + aud.durationSec; guideLineX = CGFloat(dragTipSec) * pxPerSec
+                            onCommitEditLive()
+                        }, onEnd: { dragInitialDouble = nil; showDragTimeTip = false; showGuideLine = false; onCommitEditEnd() })
+                        .padding(.trailing, -8)
                     }
                 }
                 .frame(width: w, height: 24)
@@ -545,5 +482,23 @@ struct CapCutTimelineView: View {
                 .offset(x: CGFloat(aud.startSec) * pxPerSec)
             }
         }
+    }
+}
+private struct TimelineTrimHandle: View {
+    let onDrag: (CGFloat) -> Void
+    let onEnd: () -> Void
+    var body: some View {
+        ZStack {
+            Color.white
+                .frame(width: 12, height: 24)
+                .overlay(Text("⟷").font(.system(size: 8)).foregroundColor(.black))
+        }
+        .frame(width: 28, height: 32)
+        .contentShape(Rectangle())
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { v in onDrag(v.translation.width) }
+                .onEnded { _ in onEnd() }
+        )
     }
 }

@@ -246,7 +246,8 @@ struct ToolCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .liquidGlassCard(cornerRadius: 18, interactive: !disabled)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
         }
         .buttonStyle(LiquidSpringButtonStyle())
         .disabled(disabled)
@@ -279,7 +280,8 @@ struct ToolRow: View {
                     .foregroundStyle(.secondary)
             }
             .padding(12)
-            .liquidGlassCard(cornerRadius: 16, interactive: true)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.primary.opacity(0.06), lineWidth: 1))
         }
         .buttonStyle(LiquidSpringButtonStyle())
     }
@@ -345,7 +347,8 @@ struct OCRScannerSheet: View {
                 TextEditor(text: $text)
                     .scrollContentBackground(.hidden)
                     .padding(10)
-                    .liquidGlassCard(cornerRadius: 14, interactive: false)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
                     .padding()
                 Button {
                     UIPasteboard.general.string = text
