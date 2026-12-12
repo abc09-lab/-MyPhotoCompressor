@@ -139,7 +139,7 @@ struct ContentView: View {
         switch fmt {
         case .original: return appLang == .en ? "Original" : "保持原格式"
         case .jpeg: return "JPEG"
-        case .heic: return "HEIF / HEIC"
+        case .heif: return "HEIF / HEIC"
         }
     }
 

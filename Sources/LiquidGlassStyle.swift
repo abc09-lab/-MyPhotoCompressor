@@ -95,6 +95,18 @@ struct LiquidGlassCardModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let borderStyle: AnyShapeStyle = contrast == .increased
+            ? AnyShapeStyle(Color.primary.opacity(0.45))
+            : AnyShapeStyle(
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
+                        : [Color.black.opacity(0.08), Color.black.opacity(0.03)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+
         content
             .background {
                 if reduceTransparency {
@@ -111,20 +123,7 @@ struct LiquidGlassCardModifier: ViewModifier {
                         )
                 }
             }
-            .overlay(
-                shape.stroke(
-                    contrast == .increased
-                        ? Color.primary.opacity(0.45)
-                        : LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color.white.opacity(0.18), Color.white.opacity(0.05)]
-                                : [Color.black.opacity(0.08), Color.black.opacity(0.03)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                    lineWidth: contrast == .increased ? 1.5 : 0.65
-                )
-            )
+            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.65))
     }
 }
 
@@ -135,6 +134,18 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var contrast
 
     func body(content: Content) -> some View {
+        let borderStyle: AnyShapeStyle = contrast == .increased
+            ? AnyShapeStyle(Color.primary.opacity(0.5))
+            : AnyShapeStyle(
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color.white.opacity(0.28), Color.white.opacity(0.08)]
+                        : [Color.black.opacity(0.12), Color.black.opacity(0.04)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+
         content
             .background {
                 if reduceTransparency {
@@ -151,20 +162,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                         )
                 }
             }
-            .overlay(
-                Capsule().stroke(
-                    contrast == .increased
-                        ? Color.primary.opacity(0.5)
-                        : LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color.white.opacity(0.28), Color.white.opacity(0.08)]
-                                : [Color.black.opacity(0.12), Color.black.opacity(0.04)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                    lineWidth: contrast == .increased ? 1.5 : 0.75
-                )
-            )
+            .overlay(Capsule().stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.75))
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 10, x: 0, y: 4)
     }
 }
@@ -272,6 +270,18 @@ struct LiquidFloatingDockModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let borderStyle: AnyShapeStyle = contrast == .increased
+            ? AnyShapeStyle(Color.primary.opacity(0.5))
+            : AnyShapeStyle(
+                LinearGradient(
+                    colors: scheme == .dark
+                        ? [Color.white.opacity(0.32), Color.white.opacity(0.08)]
+                        : [Color.white.opacity(0.9), Color.black.opacity(0.08)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+
         content
             .background {
                 if reduceTransparency {
@@ -288,20 +298,7 @@ struct LiquidFloatingDockModifier: ViewModifier {
                         )
                 }
             }
-            .overlay(
-                shape.stroke(
-                    contrast == .increased
-                        ? Color.primary.opacity(0.5)
-                        : LinearGradient(
-                            colors: scheme == .dark
-                                ? [Color.white.opacity(0.32), Color.white.opacity(0.08)]
-                                : [Color.white.opacity(0.9), Color.black.opacity(0.08)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                    lineWidth: contrast == .increased ? 1.5 : 0.85
-                )
-            )
+            .overlay(shape.stroke(borderStyle, lineWidth: contrast == .increased ? 1.5 : 0.85))
             .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.10), radius: 18, x: 0, y: 8)
     }
 }

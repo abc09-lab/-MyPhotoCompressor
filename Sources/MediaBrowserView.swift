@@ -107,6 +107,7 @@ struct MediaBrowserSheet: View {
                         .highPriorityGesture(
                             DragGesture(minimumDistance: 2)
                                 .onChanged { val in
+                                    guard val.startLocation.x > 24 else { return }
                                     if dragCtrl.dragStartID == nil {
                                         dragCtrl.startTimer { dir in handleAutoScroll(dir: dir, proxy: proxy) }
                                     }
@@ -132,6 +133,7 @@ struct MediaBrowserSheet: View {
                     bottomSelectionBar
                 }
             }
+            .ignoresSafeArea(.keyboard, edges: .bottom)
             .navigationTitle(
                 showOnlySelected
                     ? "已選項目清單 (\(selectedIDs.count))"
@@ -301,6 +303,13 @@ struct MediaBrowserSheet: View {
             .foregroundStyle(isActive ? brandAccent : .primary)
     }
 
+    private var selectedTotalSizeText: String {
+        let total = filteredItems
+            .filter { selectedIDs.contains($0.id) }
+            .reduce(Int64(0)) { $0 + $1.fileSize }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+
     private var bottomSelectionBar: some View {
         HStack(spacing: 0) {
             Button {
@@ -316,27 +325,34 @@ struct MediaBrowserSheet: View {
             .accessibilityLabel("取消全部選取")
 
             Divider()
-                .frame(height: 22)
+                .frame(height: 24)
 
             Button {
                 withAnimation(.spring(response: 0.3)) { showOnlySelected.toggle() }
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     Image(systemName: showOnlySelected ? "square.grid.3x3" : "checkmark.circle.fill")
-                    Text(showOnlySelected ? "返回全部相片" : "顯示已選項目 (\(selectedIDs.count))")
-                        .font(.subheadline.bold())
-                        .monospacedDigit()
+                        .foregroundStyle(showOnlySelected ? brandAccent : AppThemeTokens.signalSuccess(for: scheme))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(showOnlySelected ? "返回全部相片" : "顯示已選 (\(selectedIDs.count))")
+                            .font(.subheadline.bold())
+                            .monospacedDigit()
+                        Text("共 \(selectedTotalSizeText)")
+                            .font(.caption2.bold())
+                            .foregroundStyle(brandAccent)
+                            .monospacedDigit()
+                    }
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 48)
-                .foregroundStyle(showOnlySelected ? brandAccent : .primary)
+                .padding(.horizontal, 14)
+                .frame(height: 50)
+                .foregroundStyle(.primary)
                 .contentShape(Rectangle())
             }
             .buttonStyle(LiquidSpringButtonStyle())
 
             Divider()
-                .frame(height: 22)
+                .frame(height: 24)
 
             Button {
                 showDeleteConfirm = true
